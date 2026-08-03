@@ -1,6 +1,9 @@
+import json
+
 from insightflow.domain.models import AgentRequest
 from insightflow.runtime.context import ContextManager
-from insightflow.runtime.messages import Message, Role
+from insightflow.runtime.context_types import ContextBudgetPolicy
+from insightflow.runtime.messages import Message, Role, ToolCall
 
 
 def test_build_places_memory_and_skill_index_behind_system_boundary() -> None:
@@ -50,3 +53,72 @@ def test_compact_preserves_evidence_and_recent_messages_without_secrets() -> Non
     assert "secret" not in serialized
     assert "private" not in serialized
 
+
+def test_policy_uses_progressive_token_thresholds() -> None:
+    policy = ContextBudgetPolicy(
+        model_context_window=100_000,
+        output_reserve_tokens=10_000,
+    )
+
+    assert policy.strategy(40_000) == "none"
+    assert policy.strategy(55_000) == "budget"
+    assert policy.strategy(70_000) == "snip"
+    assert policy.strategy(80_000) == "semantic"
+
+
+def _tool_turn(call_id: str, evidence_id: str, body: str) -> list[Message]:
+    return [
+        Message(
+            role=Role.ASSISTANT,
+            tool_calls=[ToolCall(id=call_id, name="search_web", arguments={"query": "memory"})],
+        ),
+        Message(
+            role=Role.TOOL,
+            name="search_web",
+            tool_call_id=call_id,
+            content=json.dumps(
+                {
+                    "evidence_id": evidence_id,
+                    "url": f"https://example.com/{evidence_id}",
+                    "published_at": "2026-08-03T10:00:00Z",
+                    "body": body,
+                }
+            ),
+        ),
+    ]
+
+
+def test_deterministic_compaction_never_splits_tool_call_and_result() -> None:
+    messages = [
+        Message(role=Role.SYSTEM, content="system"),
+        Message(role=Role.USER, content="objective"),
+        *_tool_turn("call-1", "ev-1", "old" * 10_000),
+        *_tool_turn("call-2", "ev-2", "new"),
+    ]
+
+    result = ContextManager().compact_deterministic(messages, last_input_tokens=100_000)
+    call_ids = {
+        call.id for message in result.messages for call in message.tool_calls
+    }
+    result_ids = {
+        message.tool_call_id for message in result.messages if message.role == Role.TOOL
+    }
+
+    assert call_ids == result_ids
+
+
+def test_snip_preserves_evidence_references_for_duplicate_results() -> None:
+    messages = [
+        Message(role=Role.SYSTEM, content="system"),
+        Message(role=Role.USER, content="objective"),
+        *_tool_turn("call-1", "ev-1", "first body"),
+        *_tool_turn("call-2", "ev-1", "newer body"),
+        *_tool_turn("call-3", "ev-2", "recent body"),
+    ]
+
+    result = ContextManager().compact_deterministic(messages, last_input_tokens=90_000)
+    serialized = "\n".join(message.content or "" for message in result.messages)
+
+    assert '"status": "snipped"' in serialized
+    assert "ev-1" in serialized
+    assert "https://example.com/ev-1" in serialized
