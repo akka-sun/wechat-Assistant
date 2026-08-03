@@ -16,5 +16,6 @@ class FakeModel(ModelPort):
         tools: list[ToolDefinition],
         timeout_seconds: float,
     ) -> ModelResponse:
-        self.requests.append((messages, tools, timeout_seconds))
+        message_snapshot = [message.model_copy(deep=True) for message in messages]
+        self.requests.append((message_snapshot, list(tools), timeout_seconds))
         return self._responses.popleft()
