@@ -1,4 +1,6 @@
 import json
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
@@ -113,3 +115,45 @@ async def test_summary_provider_failure_uses_deterministic_fallback() -> None:
     result = await manager.compact(pressured_messages(), last_input_tokens=800)
 
     assert result.strategy == "fallback"
+
+
+@pytest.mark.asyncio
+async def test_oversized_tool_result_is_persisted_before_budgeting() -> None:
+    class FakeArtifactStore:
+        def __init__(self) -> None:
+            self.contents: list[str] = []
+
+        async def persist(
+            self,
+            trace_id: str,
+            tool_name: str,
+            content: str,
+            evidence_ids: list[str],
+        ) -> SimpleNamespace:
+            self.contents.append(content)
+            return SimpleNamespace(
+                id=uuid4(),
+                size_bytes=len(content.encode()),
+                evidence_ids=evidence_ids,
+            )
+
+    store = FakeArtifactStore()
+    policy = ContextBudgetPolicy(
+        model_context_window=1_000,
+        output_reserve_tokens=100,
+        artifact_threshold_bytes=100,
+    )
+    manager = ContextManager(policy=policy, artifact_store=store)
+    messages = pressured_messages()
+
+    result = await manager.compact(
+        messages,
+        last_input_tokens=600,
+        trace_id="trace-artifact",
+    )
+    serialized = "\n".join(message.content or "" for message in result.messages)
+
+    assert len(store.contents) >= 1
+    assert "secret" not in store.contents[0]
+    assert '"status": "persisted"' in serialized
+    assert "artifact_id" in serialized

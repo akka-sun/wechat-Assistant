@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from insightflow.domain.models import AgentRequest
+from insightflow.runtime.errors import ContextBudgetExceeded
 from insightflow.runtime.events import SENSITIVE_FIELDS
 from insightflow.runtime.context_safety import (
     sanitize_context_value,
@@ -11,6 +12,7 @@ from insightflow.runtime.context_safety import (
 )
 from insightflow.runtime.context_types import (
     CompactionResult,
+    ContextArtifactStore,
     ContextBudgetPolicy,
     ContextTurn,
 )
@@ -33,11 +35,13 @@ class ContextManager:
         policy: ContextBudgetPolicy | None = None,
         summary_model: SummaryModelPort | None = None,
         summary_cache: SummaryCache | None = None,
+        artifact_store: ContextArtifactStore | None = None,
         summary_timeout_seconds: float = 15.0,
     ) -> None:
         self._policy = policy or ContextBudgetPolicy()
         self._summary_model = summary_model
         self._summary_cache = summary_cache or InMemorySummaryCache()
+        self._artifact_store = artifact_store
         self._summary_timeout_seconds = summary_timeout_seconds
 
     def build(
@@ -91,8 +95,9 @@ class ContextManager:
         trace_id: str = "local",
         semantic_compactions: int = 0,
     ) -> CompactionResult:
+        prepared_messages = await self._persist_oversized_results(messages, trace_id)
         deterministic = self.compact_deterministic(
-            messages,
+            prepared_messages,
             last_input_tokens=last_input_tokens,
         )
         if deterministic.strategy != "semantic":
@@ -103,13 +108,16 @@ class ContextManager:
         ):
             return deterministic.model_copy(update={"strategy": "fallback"})
 
-        request = self._summary_request(messages)
+        request = self._summary_request(prepared_messages)
         fingerprint = hashlib.sha256(
             request.model_dump_json().encode("utf-8")
         ).hexdigest()
         cached = self._summary_cache.get(fingerprint)
         if cached is not None:
-            return self._semantic_result(messages, deterministic, cached, cache_hit=True)
+            result = self._semantic_result(
+                prepared_messages, deterministic, cached, cache_hit=True
+            )
+            return self._enforce_compaction_limit(result, semantic_compactions)
 
         try:
             async with asyncio.timeout(self._summary_timeout_seconds):
@@ -122,7 +130,10 @@ class ContextManager:
             return deterministic.model_copy(update={"strategy": "fallback"})
 
         self._summary_cache.put(fingerprint, response)
-        return self._semantic_result(messages, deterministic, response, cache_hit=False)
+        result = self._semantic_result(
+            prepared_messages, deterministic, response, cache_hit=False
+        )
+        return self._enforce_compaction_limit(result, semantic_compactions)
 
     def compact_deterministic(
         self,
@@ -368,6 +379,21 @@ class ContextManager:
             }
         )
 
+    def _enforce_compaction_limit(
+        self,
+        result: CompactionResult,
+        previous_semantic_compactions: int,
+    ) -> CompactionResult:
+        attempts = previous_semantic_compactions + 1
+        if (
+            attempts >= self._policy.max_semantic_compactions
+            and result.after_estimated_tokens > self._policy.effective_window
+        ):
+            raise ContextBudgetExceeded(
+                "Context remains over budget after two semantic compactions"
+            )
+        return result
+
     @staticmethod
     def _extract_named_values(messages: list[Message], field: str) -> set[str]:
         found: set[str] = set()
@@ -390,6 +416,63 @@ class ContextManager:
             except json.JSONDecodeError:
                 continue
         return found
+
+    async def _persist_oversized_results(
+        self,
+        messages: list[Message],
+        trace_id: str,
+    ) -> list[Message]:
+        if self._artifact_store is None:
+            return messages
+        output: list[Message] = []
+        for message in messages:
+            if (
+                message.role != Role.TOOL
+                or not message.content
+                or len(message.content.encode("utf-8"))
+                <= self._policy.artifact_threshold_bytes
+            ):
+                output.append(message)
+                continue
+            try:
+                existing = json.loads(message.content)
+                if isinstance(existing, dict) and existing.get("status") == "persisted":
+                    output.append(message)
+                    continue
+            except json.JSONDecodeError:
+                pass
+            sanitized = self._sanitize_content(message.content)
+            references = self._extract_evidence_from_content(sanitized)
+            evidence_ids = sorted(
+                {
+                    str(item[key])
+                    for item in references
+                    for key in ("evidence_id", "id")
+                    if key in item
+                }
+            )
+            reference = await self._artifact_store.persist(
+                trace_id,
+                message.name or "unknown_tool",
+                sanitized,
+                evidence_ids,
+            )
+            envelope = {
+                "status": "persisted",
+                "artifact_id": str(reference.id),
+                "size_bytes": reference.size_bytes,
+                "preview": sanitized[:2_000],
+                "evidence_ids": evidence_ids,
+                "retrievable": True,
+            }
+            output.append(
+                message.model_copy(
+                    update={
+                        "content": json.dumps(envelope, ensure_ascii=False, sort_keys=True)
+                    }
+                )
+            )
+        return output
 
     @staticmethod
     def _size(messages: list[Message]) -> int:

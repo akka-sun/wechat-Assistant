@@ -1,4 +1,5 @@
-from typing import Literal
+from typing import Literal, Protocol
+from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -51,6 +52,22 @@ class ContextBudgetPolicy(BaseModel):
 class ContextTurn(BaseModel):
     messages: list[Message]
     tool_call_ids: list[str] = Field(default_factory=list)
+
+
+class ContextArtifactReference(Protocol):
+    id: UUID
+    size_bytes: int
+    evidence_ids: list[str]
+
+
+class ContextArtifactStore(Protocol):
+    async def persist(
+        self,
+        trace_id: str,
+        tool_name: str,
+        content: str,
+        evidence_ids: list[str],
+    ) -> ContextArtifactReference: ...
 
 
 class CompactionResult(BaseModel):

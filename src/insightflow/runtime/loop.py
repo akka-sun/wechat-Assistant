@@ -5,7 +5,12 @@ from pydantic import ValidationError
 
 from insightflow.domain.models import AgentRequest, AgentResult
 from insightflow.runtime.context import ContextManager
-from insightflow.runtime.errors import MaxStepsExceeded, ModelTimeoutError, StructuredOutputError
+from insightflow.runtime.errors import (
+    ContextBudgetExceeded,
+    MaxStepsExceeded,
+    ModelTimeoutError,
+    StructuredOutputError,
+)
 from insightflow.runtime.events import EventSink, RuntimeEvent
 from insightflow.runtime.messages import Message, Role
 from insightflow.runtime.model import ModelPort
@@ -39,10 +44,59 @@ class AgentRuntime:
     ) -> AgentResult:
         messages = seed_messages or self._context.build(request, [], [])
         repair_attempted = False
+        last_input_tokens = 0
+        semantic_compactions = 0
         await self._emit(request, "run_started", 0, {"objective": request.objective})
 
         for step in range(1, self._max_steps + 1):
-            messages = self._context.compact(messages, self._context_budget)
+            try:
+                compaction = await self._context.compact(
+                    messages,
+                    last_input_tokens=last_input_tokens,
+                    trace_id=request.run_id,
+                    semantic_compactions=semantic_compactions,
+                )
+            except ContextBudgetExceeded:
+                await self._emit(
+                    request,
+                    "context_budget_exceeded",
+                    step,
+                    {"semantic_compactions": semantic_compactions + 1},
+                )
+                raise
+            messages = compaction.messages
+            if compaction.strategy != "none":
+                await self._emit(
+                    request,
+                    "context_pressure_detected",
+                    step,
+                    {"before_tokens": compaction.before_estimated_tokens},
+                )
+            if compaction.strategy in {"semantic", "fallback"}:
+                await self._emit(
+                    request,
+                    "context_compaction_started",
+                    step,
+                    {"strategy": compaction.strategy},
+                )
+                await self._emit(
+                    request,
+                    "context_compaction_completed"
+                    if compaction.strategy == "semantic"
+                    else "context_compaction_fallback",
+                    step,
+                    {
+                        "strategy": compaction.strategy,
+                        "before_tokens": compaction.before_estimated_tokens,
+                        "after_tokens": compaction.after_estimated_tokens,
+                        "removed_tool_results": compaction.removed_tool_results,
+                        "preserved_evidence_count": compaction.preserved_evidence_count,
+                        "summary_usage": compaction.summary_usage.model_dump(),
+                        "cache_hit": compaction.cache_hit,
+                    },
+                )
+            if compaction.strategy == "semantic":
+                semantic_compactions += 1
             await self._emit(request, "model_started", step, {})
             try:
                 async with asyncio.timeout(self._timeout_seconds):
@@ -60,6 +114,7 @@ class AgentRuntime:
                 step,
                 {"usage": response.usage.model_dump()},
             )
+            last_input_tokens = response.usage.input_tokens
             messages.append(response.message)
 
             if response.message.tool_calls:

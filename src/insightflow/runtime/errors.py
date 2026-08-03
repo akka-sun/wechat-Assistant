@@ -10,6 +10,10 @@ class StructuredOutputError(RuntimeErrorBase):
     pass
 
 
+class ContextBudgetExceeded(RuntimeErrorBase):
+    pass
+
+
 class ModelAuthenticationError(RuntimeErrorBase):
     pass
 
