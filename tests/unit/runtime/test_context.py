@@ -122,3 +122,31 @@ def test_snip_preserves_evidence_references_for_duplicate_results() -> None:
     assert '"status": "snipped"' in serialized
     assert "ev-1" in serialized
     assert "https://example.com/ev-1" in serialized
+
+
+def test_deterministic_compaction_drops_incomplete_tool_turn() -> None:
+    messages = [
+        Message(role=Role.SYSTEM, content="system"),
+        Message(role=Role.USER, content="objective"),
+        Message(
+            role=Role.ASSISTANT,
+            tool_calls=[
+                ToolCall(id="call-1", name="search_web", arguments={}),
+                ToolCall(id="call-2", name="search_web", arguments={}),
+            ],
+        ),
+        Message(
+            role=Role.TOOL,
+            name="search_web",
+            tool_call_id="call-1",
+            content='{"evidence_id":"ev-1"}',
+        ),
+        Message(role=Role.ASSISTANT, content="recent one"),
+        Message(role=Role.ASSISTANT, content="recent two"),
+    ]
+
+    result = ContextManager().compact_deterministic(messages, last_input_tokens=100_000)
+    serialized = "\n".join(message.model_dump_json() for message in result.messages)
+
+    assert "call-1" not in serialized
+    assert "call-2" not in serialized

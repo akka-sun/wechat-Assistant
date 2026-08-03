@@ -204,6 +204,9 @@ class ContextManager:
         index = 0
         while index < len(remaining):
             message = remaining[index]
+            if message.role == Role.TOOL:
+                index += 1
+                continue
             group = [message]
             call_ids = [call.id for call in message.tool_calls]
             index += 1
@@ -214,6 +217,11 @@ class ContextManager:
                         break
                     group.append(candidate)
                     index += 1
+                result_ids = {
+                    item.tool_call_id for item in group if item.role == Role.TOOL
+                }
+                if result_ids != set(call_ids):
+                    continue
             turns.append(ContextTurn(messages=group, tool_call_ids=call_ids))
         return protected, turns
 
