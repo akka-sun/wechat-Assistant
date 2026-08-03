@@ -25,6 +25,18 @@ def sanitize_context_value(value: Any) -> Any:
     return value
 
 
+def strip_forbidden_context_fields(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: strip_forbidden_context_fields(item)
+            for key, item in value.items()
+            if key.lower() not in FORBIDDEN_CONTEXT_FIELDS
+        }
+    if isinstance(value, list):
+        return [strip_forbidden_context_fields(item) for item in value]
+    return value
+
+
 def sanitize_serialized_content(content: str) -> str:
     try:
         parsed = json.loads(content)

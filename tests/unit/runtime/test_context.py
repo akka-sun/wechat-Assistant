@@ -21,7 +21,7 @@ def test_build_places_memory_and_skill_index_behind_system_boundary() -> None:
     assert messages[1].content == "Research agent memory"
 
 
-def test_compact_preserves_evidence_and_recent_messages_without_secrets() -> None:
+def test_legacy_compact_preserves_evidence_and_recent_messages_without_secrets() -> None:
     messages = [
         Message(role=Role.SYSTEM, content="Follow evidence and cite sources."),
         Message(role=Role.USER, content="Research agent memory"),
@@ -41,7 +41,7 @@ def test_compact_preserves_evidence_and_recent_messages_without_secrets() -> Non
         Message(role=Role.ASSISTANT, content="Preparing answer."),
     ]
 
-    compacted = ContextManager().compact(messages, budget=900)
+    compacted = ContextManager().compact_legacy(messages, budget=900)
     serialized = "\n".join(message.content or "" for message in compacted)
 
     assert compacted[0] == messages[0]

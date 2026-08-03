@@ -1,23 +1,44 @@
+import asyncio
+import hashlib
 import json
 from typing import Any
 
 from insightflow.domain.models import AgentRequest
 from insightflow.runtime.events import SENSITIVE_FIELDS
-from insightflow.runtime.context_safety import sanitize_context_value
+from insightflow.runtime.context_safety import (
+    sanitize_context_value,
+    strip_forbidden_context_fields,
+)
 from insightflow.runtime.context_types import (
     CompactionResult,
     ContextBudgetPolicy,
     ContextTurn,
 )
 from insightflow.runtime.messages import Message, Role
+from insightflow.runtime.summary import (
+    InMemorySummaryCache,
+    SummaryCache,
+    SummaryModelPort,
+    SummaryRequest,
+    SummaryResponse,
+)
 
 OMITTED_CONTEXT_FIELDS = SENSITIVE_FIELDS | {"headers", "raw_headers", "cookie", "set-cookie"}
 EVIDENCE_FIELDS = {"id", "evidence_id", "url", "published_at", "timestamp"}
 
 
 class ContextManager:
-    def __init__(self, policy: ContextBudgetPolicy | None = None) -> None:
+    def __init__(
+        self,
+        policy: ContextBudgetPolicy | None = None,
+        summary_model: SummaryModelPort | None = None,
+        summary_cache: SummaryCache | None = None,
+        summary_timeout_seconds: float = 15.0,
+    ) -> None:
         self._policy = policy or ContextBudgetPolicy()
+        self._summary_model = summary_model
+        self._summary_cache = summary_cache or InMemorySummaryCache()
+        self._summary_timeout_seconds = summary_timeout_seconds
 
     def build(
         self,
@@ -41,7 +62,7 @@ class ContextManager:
             Message(role=Role.USER, content=request.objective),
         ]
 
-    def compact(self, messages: list[Message], budget: int) -> list[Message]:
+    def compact_legacy(self, messages: list[Message], budget: int) -> list[Message]:
         if len(messages) <= 6 and self._size(messages) <= budget:
             return messages
 
@@ -61,6 +82,47 @@ class ContextManager:
             result.append(Message(role=Role.SYSTEM, content=summary))
         result.extend(recent)
         return result
+
+    async def compact(
+        self,
+        messages: list[Message],
+        *,
+        last_input_tokens: int,
+        trace_id: str = "local",
+        semantic_compactions: int = 0,
+    ) -> CompactionResult:
+        deterministic = self.compact_deterministic(
+            messages,
+            last_input_tokens=last_input_tokens,
+        )
+        if deterministic.strategy != "semantic":
+            return deterministic
+        if (
+            self._summary_model is None
+            or semantic_compactions >= self._policy.max_semantic_compactions
+        ):
+            return deterministic.model_copy(update={"strategy": "fallback"})
+
+        request = self._summary_request(messages)
+        fingerprint = hashlib.sha256(
+            request.model_dump_json().encode("utf-8")
+        ).hexdigest()
+        cached = self._summary_cache.get(fingerprint)
+        if cached is not None:
+            return self._semantic_result(messages, deterministic, cached, cache_hit=True)
+
+        try:
+            async with asyncio.timeout(self._summary_timeout_seconds):
+                response = await self._summary_model.summarize(
+                    request,
+                    self._summary_timeout_seconds,
+                )
+            self._validate_summary(response, request)
+        except (TimeoutError, Exception):
+            return deterministic.model_copy(update={"strategy": "fallback"})
+
+        self._summary_cache.put(fingerprint, response)
+        return self._semantic_result(messages, deterministic, response, cache_hit=False)
 
     def compact_deterministic(
         self,
@@ -221,6 +283,113 @@ class ContextManager:
         output: list[dict[str, Any]] = []
         self._collect_evidence(sanitize_context_value(value), output)
         return output
+
+    def _summary_request(self, messages: list[Message]) -> SummaryRequest:
+        protected, turns = self._parse_turns(messages)
+        recent_count = min(self._policy.recent_turns, len(turns))
+        older = turns[:-recent_count] if recent_count else turns
+        evidence = self._extract_evidence(messages)
+        evidence_ids = sorted(
+            {
+                str(item[key])
+                for item in evidence
+                for key in ("evidence_id", "id")
+                if key in item
+            }
+        )
+        artifact_ids = sorted(self._extract_named_values(messages, "artifact_id"))
+        objective = next(
+            (message.content or "" for message in protected if message.role == Role.USER),
+            "Continue the current research objective",
+        )
+        transcript = [self._summary_message(message) for turn in older for message in turn.messages]
+        return SummaryRequest(
+            objective=objective,
+            transcript=transcript,
+            evidence_ids=evidence_ids,
+            artifact_ids=artifact_ids,
+        )
+
+    @staticmethod
+    def _summary_message(message: Message) -> dict[str, Any]:
+        value = message.model_dump(mode="json")
+        if message.content:
+            try:
+                value["content"] = strip_forbidden_context_fields(json.loads(message.content))
+            except json.JSONDecodeError:
+                value["content"] = message.content
+        return strip_forbidden_context_fields(value)
+
+    @staticmethod
+    def _validate_summary(response: SummaryResponse, request: SummaryRequest) -> None:
+        if not set(response.summary.evidence_ids) <= set(request.evidence_ids):
+            raise ValueError("summary contains unknown evidence")
+        if not set(response.summary.artifact_ids) <= set(request.artifact_ids):
+            raise ValueError("summary contains unknown artifacts")
+
+    def _semantic_result(
+        self,
+        messages: list[Message],
+        deterministic: CompactionResult,
+        response: SummaryResponse,
+        *,
+        cache_hit: bool,
+    ) -> CompactionResult:
+        protected, turns = self._parse_turns(messages)
+        recent_count = min(self._policy.recent_turns, len(turns))
+        recent = turns[-recent_count:] if recent_count else []
+        evidence = self._extract_evidence(messages)
+        skeleton = {
+            "evidence": evidence,
+            "artifact_ids": sorted(self._extract_named_values(messages, "artifact_id")),
+        }
+        compacted = [
+            *protected,
+            Message(
+                role=Role.SYSTEM,
+                content="Validated progress summary: "
+                + response.summary.model_dump_json(),
+            ),
+            Message(
+                role=Role.SYSTEM,
+                content="Deterministic reference index: "
+                + json.dumps(skeleton, ensure_ascii=False, sort_keys=True),
+            ),
+        ]
+        for turn in recent:
+            compacted.extend(turn.messages)
+        return deterministic.model_copy(
+            update={
+                "messages": compacted,
+                "after_estimated_tokens": self._estimate_tokens(compacted),
+                "strategy": "semantic",
+                "summary_usage": response.usage,
+                "cache_hit": cache_hit,
+            }
+        )
+
+    @staticmethod
+    def _extract_named_values(messages: list[Message], field: str) -> set[str]:
+        found: set[str] = set()
+
+        def visit(value: Any) -> None:
+            if isinstance(value, dict):
+                if field in value:
+                    found.add(str(value[field]))
+                for item in value.values():
+                    visit(item)
+            elif isinstance(value, list):
+                for item in value:
+                    visit(item)
+
+        for message in messages:
+            if not message.content:
+                continue
+            try:
+                visit(json.loads(message.content))
+            except json.JSONDecodeError:
+                continue
+        return found
 
     @staticmethod
     def _size(messages: list[Message]) -> int:
