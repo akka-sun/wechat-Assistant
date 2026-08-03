@@ -23,6 +23,7 @@ EXPECTED_TABLES = {
     "evaluation_runs",
     "delivery_attempts",
     "runtime_events",
+    "context_artifacts",
 }
 
 
@@ -59,4 +60,3 @@ async def test_schema_has_business_unique_constraints() -> None:
     assert "uq_raw_item_source_external" in constraints["raw_items"]
     assert "uq_skill_name_version" in constraints["skill_versions"]
     assert "uq_delivery_business_key" in constraints["delivery_attempts"]
-
