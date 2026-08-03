@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>AI Engineering</title>
+    <link>https://example.com</link>
+    <description>AI engineering updates</description>
+    <item>
+      <guid>post-101</guid>
+      <title>Building Agent Memory</title>
+      <link>https://example.com/agent-memory?utm_source=rss</link>
+      <description>A practical memory architecture.</description>
+      <pubDate>Sun, 02 Aug 2026 10:00:00 GMT</pubDate>
+      <author>Alice</author>
+    </item>
+    <item>
+      <guid>post-without-date</guid>
+      <title>Malformed entry</title>
+      <link>https://example.com/malformed</link>
+    </item>
+  </channel>
+</rss>
+

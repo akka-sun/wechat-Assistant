@@ -1,0 +1,25 @@
+[
+  {
+    "id": 42,
+    "tag_name": "v2.0.0",
+    "name": "Agent Runtime v2",
+    "html_url": "https://github.com/acme/agent/releases/tag/v2.0.0",
+    "body": "Adds persistent memory and safer tools.",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-08-02T10:00:00Z",
+    "author": {"login": "maintainer"}
+  },
+  {
+    "id": 43,
+    "tag_name": "v2.1.0-rc1",
+    "name": "Draft release",
+    "html_url": "https://github.com/acme/agent/releases/tag/v2.1.0-rc1",
+    "body": "Not public yet.",
+    "draft": true,
+    "prerelease": true,
+    "published_at": null,
+    "author": {"login": "maintainer"}
+  }
+]
+
