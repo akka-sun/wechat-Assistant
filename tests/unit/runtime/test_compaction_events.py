@@ -1,4 +1,6 @@
+from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from pydantic import BaseModel
@@ -83,6 +85,21 @@ def request() -> AgentRequest:
     return AgentRequest(run_id="trace-compact", user_id="user-1", objective="Find updates")
 
 
+class FakeArtifactStore:
+    async def persist(
+        self,
+        trace_id: str,
+        tool_name: str,
+        content: str,
+        evidence_ids: list[str],
+    ) -> SimpleNamespace:
+        return SimpleNamespace(
+            id=uuid4(),
+            size_bytes=len(content.encode()),
+            evidence_ids=evidence_ids,
+        )
+
+
 @pytest.mark.asyncio
 async def test_summary_call_does_not_consume_primary_model_turn() -> None:
     primary = FakeModel([tool_response("call-1"), final_response()])
@@ -129,3 +146,32 @@ async def test_two_semantic_compactions_still_over_budget_raise() -> None:
 
     assert len(primary.requests) == 2
     assert len(summarizer.requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_runtime_emits_artifact_count_without_artifact_content() -> None:
+    primary = FakeModel([tool_response("call-1"), final_response()])
+    events = InMemoryEventSink()
+    context = ContextManager(
+        policy=ContextBudgetPolicy(
+            model_context_window=1_000,
+            output_reserve_tokens=100,
+            artifact_threshold_bytes=100,
+        ),
+        summary_model=summary_model(),
+        artifact_store=FakeArtifactStore(),
+    )
+    runtime = AgentRuntime(
+        model=primary,
+        tools=registry(large=True),
+        context_manager=context,
+        event_sink=events,
+    )
+
+    await runtime.run(request())
+    artifact_events = [
+        event for event in events.events if event.event_type == "context_artifact_persisted"
+    ]
+
+    assert artifact_events[0].payload == {"count": 1}
+    assert "xxxxx" not in artifact_events[0].model_dump_json()

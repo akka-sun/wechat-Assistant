@@ -65,6 +65,13 @@ class AgentRuntime:
                 )
                 raise
             messages = compaction.messages
+            if compaction.persisted_artifact_count:
+                await self._emit(
+                    request,
+                    "context_artifact_persisted",
+                    step,
+                    {"count": compaction.persisted_artifact_count},
+                )
             if compaction.strategy != "none":
                 await self._emit(
                     request,

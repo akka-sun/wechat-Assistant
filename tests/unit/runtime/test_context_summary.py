@@ -154,6 +154,7 @@ async def test_oversized_tool_result_is_persisted_before_budgeting() -> None:
     serialized = "\n".join(message.content or "" for message in result.messages)
 
     assert len(store.contents) >= 1
+    assert result.persisted_artifact_count >= 1
     assert "secret" not in store.contents[0]
     assert '"status": "persisted"' in serialized
     assert "artifact_id" in serialized

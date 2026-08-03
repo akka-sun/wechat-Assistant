@@ -95,11 +95,13 @@ class ContextManager:
         trace_id: str = "local",
         semantic_compactions: int = 0,
     ) -> CompactionResult:
-        prepared_messages = await self._persist_oversized_results(messages, trace_id)
+        prepared_messages, persisted_count = await self._persist_oversized_results(
+            messages, trace_id
+        )
         deterministic = self.compact_deterministic(
             prepared_messages,
             last_input_tokens=last_input_tokens,
-        )
+        ).model_copy(update={"persisted_artifact_count": persisted_count})
         if deterministic.strategy != "semantic":
             return deterministic
         if (
@@ -429,10 +431,11 @@ class ContextManager:
         self,
         messages: list[Message],
         trace_id: str,
-    ) -> list[Message]:
+    ) -> tuple[list[Message], int]:
         if self._artifact_store is None:
-            return messages
+            return messages, 0
         output: list[Message] = []
+        persisted_count = 0
         for message in messages:
             if (
                 message.role != Role.TOOL
@@ -465,12 +468,14 @@ class ContextManager:
                 sanitized,
                 evidence_ids,
             )
+            persisted_count += 1
             envelope = {
                 "status": "persisted",
                 "artifact_id": str(reference.id),
                 "size_bytes": reference.size_bytes,
                 "preview": sanitized[:2_000],
                 "evidence_ids": evidence_ids,
+                "evidence": references,
                 "retrievable": True,
             }
             output.append(
@@ -480,7 +485,7 @@ class ContextManager:
                     }
                 )
             )
-        return output
+        return output, persisted_count
 
     @staticmethod
     def _size(messages: list[Message]) -> int:

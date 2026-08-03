@@ -76,6 +76,7 @@ class CompactionResult(BaseModel):
     after_estimated_tokens: int
     strategy: CompactionStrategy
     removed_tool_results: int = 0
+    persisted_artifact_count: int = 0
     preserved_evidence_count: int = 0
     summary_usage: Usage = Field(default_factory=Usage)
     cache_hit: bool = False
