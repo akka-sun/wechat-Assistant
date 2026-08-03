@@ -2,7 +2,8 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 
-from insightflow.runtime.messages import Usage
+from insightflow.runtime.messages import Message, Role, Usage
+from insightflow.runtime.model import ModelPort
 
 
 class SummaryRequest(BaseModel):
@@ -34,6 +35,34 @@ class SummaryModelPort(Protocol):
         request: SummaryRequest,
         timeout_seconds: float,
     ) -> SummaryResponse: ...
+
+
+class ModelSummaryAdapter:
+    def __init__(self, model: ModelPort) -> None:
+        self._model = model
+
+    async def summarize(
+        self,
+        request: SummaryRequest,
+        timeout_seconds: float,
+    ) -> SummaryResponse:
+        response = await self._model.complete(
+            [
+                Message(
+                    role=Role.SYSTEM,
+                    content=(
+                        "Summarize the sanitized research trace as ContextSummary JSON only. "
+                        "Preserve progress, decisions, failures, unresolved questions, constraints, "
+                        "and only the supplied evidence and artifact IDs."
+                    ),
+                ),
+                Message(role=Role.USER, content=request.model_dump_json()),
+            ],
+            [],
+            timeout_seconds,
+        )
+        summary = ContextSummary.model_validate_json(response.message.content or "")
+        return SummaryResponse(summary=summary, usage=response.usage)
 
 
 class SummaryCache(Protocol):

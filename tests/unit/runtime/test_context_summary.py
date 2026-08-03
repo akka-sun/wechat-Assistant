@@ -6,8 +6,14 @@ import pytest
 
 from insightflow.runtime.context import ContextManager
 from insightflow.runtime.context_types import ContextBudgetPolicy
-from insightflow.runtime.messages import Message, Role, ToolCall, Usage
-from insightflow.runtime.summary import ContextSummary, SummaryResponse
+from insightflow.runtime.messages import Message, ModelResponse, Role, ToolCall, Usage
+from insightflow.runtime.summary import (
+    ContextSummary,
+    ModelSummaryAdapter,
+    SummaryRequest,
+    SummaryResponse,
+)
+from tests.fakes.model import FakeModel
 from tests.fakes.summary_model import FakeSummaryModel
 
 
@@ -158,3 +164,35 @@ async def test_oversized_tool_result_is_persisted_before_budgeting() -> None:
     assert "secret" not in store.contents[0]
     assert '"status": "persisted"' in serialized
     assert "artifact_id" in serialized
+
+
+@pytest.mark.asyncio
+async def test_model_summary_adapter_uses_independently_injected_model() -> None:
+    underlying = FakeModel(
+        [
+            ModelResponse(
+                message=Message(
+                    role=Role.ASSISTANT,
+                    content=(
+                        '{"objective":"Research memory","completed_steps":["searched"],'
+                        '"key_decisions":[],"failed_attempts":[],"unresolved_questions":[],'
+                        '"active_constraints":[],"artifact_ids":[],"evidence_ids":["ev-1"]}'
+                    ),
+                ),
+                usage=Usage(input_tokens=80, output_tokens=20),
+            )
+        ]
+    )
+    adapter = ModelSummaryAdapter(underlying)
+    request = SummaryRequest(
+        objective="Research memory",
+        transcript=[{"role": "tool", "content": {"evidence_id": "ev-1"}}],
+        evidence_ids=["ev-1"],
+    )
+
+    response = await adapter.summarize(request, timeout_seconds=2.0)
+
+    assert response.summary.completed_steps == ["searched"]
+    assert response.usage.input_tokens == 80
+    assert len(underlying.requests) == 1
+    assert underlying.requests[0][1] == []
