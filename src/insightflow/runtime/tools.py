@@ -61,6 +61,9 @@ class ToolRegistry:
     def definitions(self) -> list[ToolDefinition]:
         return [spec.definition() for spec in self._tools.values()]
 
+    def names(self) -> list[str]:
+        return list(self._tools)
+
     async def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
         spec = self._tools.get(name)
         if spec is None:
