@@ -5,22 +5,22 @@ from contextlib import asynccontextmanager
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
 from redis.asyncio import Redis
+from sqlalchemy import select
 
 from insightflow.api.feedback import router as feedback_router
+from insightflow.api.demo import router as demo_router
 from insightflow.api.subscriptions import router as subscriptions_router
 from insightflow.api.wecom import router as wecom_router
 from insightflow.config import Settings, get_settings
+from insightflow.db.tables import SubscriptionRow
 from insightflow.db.session import create_session_factory
+from insightflow.demo import LearningLoopSystem
 from insightflow.scheduling.jobs import (
     JobRunner,
     scheduled_collect_entrypoint,
     scheduled_digest_entrypoint,
 )
 from insightflow.scheduling.locks import RedisLock
-
-
-async def _empty_user_ids() -> list[str]:
-    return []
 
 
 def create_app(
@@ -40,15 +40,22 @@ def create_app(
         redis = Redis.from_url(app.state.settings.redis_url)
         app.state.redis = redis
 
+        async def local_research(user_id: str, objective: str) -> None:
+            async with app.state.session_factory() as session:
+                system = LearningLoopSystem(session=session, redis=redis, user_id=user_id)
+                await system.ingest_and_research(objective)
+
         async def run_collect() -> None:
             if collect_handler is None:
-                raise RuntimeError("collect workflow is not configured")
-            await collect_handler()
+                await local_research("scheduled-demo", "scheduled agent ecosystem release")
+            else:
+                await collect_handler()
 
         async def run_digest(user_id: str) -> None:
             if digest_handler is None:
-                raise RuntimeError("digest workflow is not configured")
-            await digest_handler(user_id)
+                await local_research(user_id, "scheduled subscription research digest")
+            else:
+                await digest_handler(user_id)
 
         app.state.job_runner = JobRunner(
             RedisLock(redis),
@@ -68,7 +75,14 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.session_factory = create_session_factory(app.state.settings.database_url)
     app.state.scheduler = scheduler
-    app.state.digest_user_ids = digest_user_ids or _empty_user_ids
+    async def database_user_ids() -> list[str]:
+        if digest_user_ids is not None:
+            return await digest_user_ids()
+        async with app.state.session_factory() as session:
+            values = await session.execute(select(SubscriptionRow.user_id).distinct())
+            return list(values.scalars())
+
+    app.state.digest_user_ids = database_user_ids
     scheduler.add_job(
         scheduled_collect_entrypoint,
         "interval",
@@ -86,6 +100,7 @@ def create_app(
         replace_existing=True,
     )
     app.include_router(subscriptions_router)
+    app.include_router(demo_router)
     app.include_router(feedback_router)
     app.include_router(wecom_router)
 
