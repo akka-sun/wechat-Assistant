@@ -1,1 +1,1 @@
-"""Reusable test doubles for runtime boundaries."""
+"""Reusable deterministic test doubles."""
