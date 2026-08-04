@@ -159,6 +159,7 @@ class SkillVersionRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class PolicyVersionRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "policy_versions"
+    __table_args__ = (UniqueConstraint("user_id", "version", name="uq_policy_user_version"),)
     user_id: Mapped[str] = mapped_column(String(128), index=True)
     version: Mapped[int] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(32))
