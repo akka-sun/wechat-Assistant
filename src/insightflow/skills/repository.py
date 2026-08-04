@@ -11,7 +11,35 @@ class SkillRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def create_candidate(self, document: SkillDocument) -> StoredSkill:
+    async def create_candidate(
+        self,
+        document: SkillDocument,
+        *,
+        proposal_action: str,
+        proposal_hash: str,
+        proposal_reason: str,
+    ) -> StoredSkill:
+        if not proposal_hash or not proposal_reason:
+            raise ValueError("governed candidates require proposal hash and reason")
+        return await self._persist_candidate(
+            document,
+            proposal_action=proposal_action,
+            proposal_hash=proposal_hash,
+            proposal_reason=proposal_reason,
+        )
+
+    async def create_bootstrap_candidate(self, document: SkillDocument) -> StoredSkill:
+        """Import a trusted seed skill; bootstrap versions are not lifecycle-approvable."""
+        return await self._persist_candidate(document)
+
+    async def _persist_candidate(
+        self,
+        document: SkillDocument,
+        *,
+        proposal_action: str | None = None,
+        proposal_hash: str | None = None,
+        proposal_reason: str | None = None,
+    ) -> StoredSkill:
         document = parse_skill(document.to_markdown())
         await self._session.execute(
             select(func.pg_advisory_xact_lock(func.hashtext(document.name)))
@@ -19,6 +47,12 @@ class SkillRepository:
         existing = (
             await self._session.execute(select(SkillRow).where(SkillRow.name == document.name))
         ).scalar_one_or_none()
+        if proposal_action == "create" and existing is not None:
+            raise ValueError("create proposal requires a new skill name")
+        if proposal_action == "patch" and existing is None:
+            raise ValueError("patch proposal requires an existing skill")
+        if proposal_action not in {None, "create", "patch"}:
+            raise ValueError("invalid proposal action")
         if existing is None:
             row = SkillRow(
                 name=document.name, status="candidate", active_version=None, rejected_hashes=[]
@@ -41,9 +75,19 @@ class SkillRepository:
             skill_id=row.id, version=version, description=document.description,
             triggers=document.triggers, required_tools=document.required_tools,
             document=document.to_markdown(), status="candidate",
+            proposal_action=proposal_action, proposal_hash=proposal_hash,
+            proposal_reason=proposal_reason,
         ))
         await self._session.commit()
         return StoredSkill(id=row.id, name=row.name, status="candidate", version=version)
+
+    async def is_rejected_hash(self, name: str, proposal_hash: str) -> bool:
+        rejected_hashes = (
+            await self._session.execute(
+                select(SkillRow.rejected_hashes).where(SkillRow.name == name)
+            )
+        ).scalar_one_or_none()
+        return rejected_hashes is not None and proposal_hash in rejected_hashes
 
     async def list_active(self) -> list[SkillRecord]:
         result = await self._session.execute(

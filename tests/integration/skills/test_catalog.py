@@ -37,9 +37,9 @@ async def test_catalog_lists_metadata_then_progressively_loads_active_body() -> 
     async with factory() as session:
         repository = SkillRepository(session)
         candidate_doc = parse_skill(VALID_SKILL.replace("evidence-first-research", candidate_name))
-        await repository.create_candidate(candidate_doc)
+        await repository.create_bootstrap_candidate(candidate_doc)
         active_doc = parse_skill(VALID_SKILL.replace("evidence-first-research", active_name))
-        candidate = await repository.create_candidate(active_doc)
+        candidate = await repository.create_bootstrap_candidate(active_doc)
         skill_row = await session.get(SkillRow, candidate.id)
         assert skill_row is not None
         skill_row.status = "active"
@@ -83,7 +83,7 @@ async def test_candidate_body_is_not_visible_to_agent() -> None:
     factory = create_session_factory(os.environ["TEST_DATABASE_URL"])
     async with factory() as session:
         repository = SkillRepository(session)
-        await repository.create_candidate(parse_skill(VALID_SKILL.replace(
+        await repository.create_bootstrap_candidate(parse_skill(VALID_SKILL.replace(
             "evidence-first-research", name
         )))
         catalog = SkillCatalog(repository, trace_id=f"hidden-load-{uuid4()}")
@@ -101,7 +101,7 @@ async def test_concurrent_candidates_receive_distinct_versions() -> None:
 
     async def create() -> int:
         async with factory() as session:
-            stored = await SkillRepository(session).create_candidate(document)
+            stored = await SkillRepository(session).create_bootstrap_candidate(document)
             return stored.version
 
     versions = await asyncio.gather(create(), create())

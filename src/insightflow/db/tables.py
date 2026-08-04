@@ -152,6 +152,9 @@ class SkillVersionRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     required_tools: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
     document: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(32), index=True)
+    proposal_action: Mapped[str | None] = mapped_column(String(16))
+    proposal_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    proposal_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class PolicyVersionRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
