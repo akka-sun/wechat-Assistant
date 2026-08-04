@@ -25,7 +25,12 @@ def build_skill_tools(port: SkillToolPort) -> list[ToolSpec]:
         records = await port.list_skills()
         query = (arguments.query or "").lower()
         return [
-            record.model_dump(mode="json", exclude={"document"})
+            {
+                "name": record.name,
+                "description": record.description,
+                "triggers": record.triggers,
+                "version": record.version,
+            }
             for record in records
             if record.status == "active"
             and (not query or query in f"{record.name} {record.description}".lower())

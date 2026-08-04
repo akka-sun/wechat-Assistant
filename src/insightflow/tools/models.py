@@ -17,4 +17,5 @@ class SkillRecord(BaseModel):
     description: str = Field(min_length=1)
     status: Literal["candidate", "active", "archived"]
     version: int = Field(ge=1)
+    triggers: list[str] = Field(default_factory=list)
     document: str | None = None

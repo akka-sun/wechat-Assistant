@@ -63,6 +63,7 @@ class FakeDependencies:
                 description="Compare release notes",
                 status="active",
                 version=1,
+                triggers=["release comparison"],
             )
         ]
 
@@ -119,3 +120,18 @@ async def test_load_skill_rejects_non_active_skill() -> None:
     assert result.ok is False
     assert result.error is not None
     assert result.error.code == "tool_execution_failed"
+
+
+@pytest.mark.asyncio
+async def test_skill_index_exposes_only_progressive_metadata() -> None:
+    registry = build_research_tool_registry(FakeDependencies())
+
+    result = await registry.execute("list_skills", {})
+
+    assert result.ok is True
+    assert result.output == [{
+        "name": "compare_releases",
+        "description": "Compare release notes",
+        "triggers": ["release comparison"],
+        "version": 1,
+    }]
