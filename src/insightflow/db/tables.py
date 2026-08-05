@@ -210,3 +210,25 @@ class ContextArtifactRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     size_bytes: Mapped[int] = mapped_column(Integer)
     evidence_ids: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WeixinAccountRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "weixin_accounts"
+    account_id: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    owner_id: Mapped[str | None] = mapped_column(String(256))
+    cursor: Mapped[str] = mapped_column(Text, default="")
+    context_token: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(32), default="ready")
+
+
+class WeixinMessageRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "weixin_messages"
+    __table_args__ = (
+        UniqueConstraint("account_id", "message_id", name="uq_weixin_account_message"),
+    )
+    account_id: Mapped[str] = mapped_column(String(128), index=True)
+    message_id: Mapped[str] = mapped_column(String(256))
+    peer_id: Mapped[str] = mapped_column(String(256))
+    direction: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(32))
+    trace_id: Mapped[str] = mapped_column(String(64), index=True)

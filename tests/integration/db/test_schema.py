@@ -24,6 +24,8 @@ EXPECTED_TABLES = {
     "delivery_attempts",
     "runtime_events",
     "context_artifacts",
+    "weixin_accounts",
+    "weixin_messages",
 }
 
 
@@ -51,7 +53,9 @@ async def test_schema_has_business_unique_constraints() -> None:
                         for item in inspect(sync).get_unique_constraints(table)
                         if item["name"]
                     }
-                    for table in ("raw_items", "skill_versions", "delivery_attempts")
+                    for table in (
+                        "raw_items", "skill_versions", "delivery_attempts", "weixin_messages"
+                    )
                 }
             )
     finally:
@@ -60,3 +64,4 @@ async def test_schema_has_business_unique_constraints() -> None:
     assert "uq_raw_item_source_external" in constraints["raw_items"]
     assert "uq_skill_name_version" in constraints["skill_versions"]
     assert "uq_delivery_business_key" in constraints["delivery_attempts"]
+    assert "uq_weixin_account_message" in constraints["weixin_messages"]
