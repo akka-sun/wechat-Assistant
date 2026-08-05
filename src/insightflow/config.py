@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     wecom_admin_user_ids: list[str] = Field(default_factory=list)
     wecom_callback_secret: SecretStr | None = Field(default=None, min_length=32)
     langfuse_enabled: bool = False
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_environment: str = Field(
+        default="development", pattern=r"^[a-z0-9_-]{1,40}$"
+    )
     weixin_enabled: bool = False
     weixin_base_url: str = "https://ilinkai.weixin.qq.com"
     weixin_account_id: str | None = None
@@ -37,6 +43,20 @@ class Settings(BaseSettings):
     weixin_digest_hour: int = Field(default=9, ge=0, le=23)
     weixin_timezone: str = "Asia/Shanghai"
     weixin_poll_timeout_seconds: float = Field(default=35.0, gt=0)
+
+    @model_validator(mode="after")
+    def require_langfuse_credentials_when_enabled(self) -> "Settings":
+        if self.langfuse_environment.startswith("langfuse"):
+            raise ValueError("Langfuse environment must not start with 'langfuse'")
+        public_key = (
+            self.langfuse_public_key.get_secret_value() if self.langfuse_public_key else ""
+        )
+        secret_key = (
+            self.langfuse_secret_key.get_secret_value() if self.langfuse_secret_key else ""
+        )
+        if self.langfuse_enabled and (not public_key or not secret_key):
+            raise ValueError("Langfuse credentials are required when enabled")
+        return self
 
 
 @lru_cache

@@ -17,7 +17,7 @@ COPY src ./src
 COPY tests ./tests
 COPY evals ./evals
 
-RUN uv sync --frozen --extra dev \
+RUN uv sync --frozen --extra dev --extra observability \
     && sed -i 's|localhost:54329|postgres:5432|' alembic.ini
 
 EXPOSE 8000

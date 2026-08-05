@@ -16,6 +16,7 @@ from insightflow.domain.models import AgentRequest, AgentResult
 from insightflow.memory.curator import MemoryCurator
 from insightflow.memory.repository import MemoryRepository
 from insightflow.observability.postgres_sink import PostgresEventSink
+from insightflow.observability.factory import build_observability_sink
 from insightflow.runtime.context import ContextManager
 from insightflow.runtime.loop import AgentRuntime
 from insightflow.runtime.messages import Role
@@ -197,7 +198,7 @@ def build_conversation_handler(
                 await dependencies.memory.activate(candidate.id)
                 memories = await dependencies.memory.recall_memory(user_id, text, 5)
 
-            sink = PostgresEventSink(session)
+            sink = build_observability_sink(PostgresEventSink(session), settings)
             registry = build_conversation_tool_registry(
                 dependencies, trace_id=trace_id, event_sink=sink
             )

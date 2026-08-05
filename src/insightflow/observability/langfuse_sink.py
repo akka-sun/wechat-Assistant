@@ -1,4 +1,5 @@
 from collections.abc import Callable
+import asyncio
 from importlib import import_module
 from typing import Any
 
@@ -16,16 +17,28 @@ class LangfuseEventSink:
         *,
         enabled: bool = False,
         client_factory: Callable[[], Any] | None = None,
+        public_key: str | None = None,
+        secret_key: str | None = None,
+        base_url: str = "https://cloud.langfuse.com",
+        environment: str = "development",
     ) -> None:
         self.enabled = enabled
         self._client_factory = client_factory
+        self._public_key = public_key
+        self._secret_key = secret_key
+        self._base_url = base_url
+        self._environment = environment
         self._runs: dict[str, Any] = {}
         self._client: Any | None = None
 
-    @staticmethod
-    def _create_client() -> Any:
+    def _create_client(self) -> Any:
         langfuse = import_module("langfuse")
-        return langfuse.get_client()
+        return langfuse.Langfuse(
+            public_key=self._public_key,
+            secret_key=self._secret_key,
+            base_url=self._base_url,
+            environment=self._environment,
+        )
 
     async def emit(self, event: RuntimeEvent) -> None:
         if self.enabled and self._client is None:
@@ -55,7 +68,7 @@ class LangfuseEventSink:
         if event.event_type in TERMINAL_EVENT_TYPES:
             root.end()
             self._runs.pop(event.trace_id, None)
-            self._client.flush()
+            await asyncio.to_thread(self._client.flush)
 
     @staticmethod
     def _event_input(event: RuntimeEvent) -> dict[str, Any]:

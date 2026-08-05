@@ -25,6 +25,8 @@ def test_settings_uses_safe_agent_defaults() -> None:
     assert settings.agent_max_steps == 6
     assert settings.model_timeout_seconds == 30.0
     assert settings.langfuse_enabled is False
+    assert settings.langfuse_base_url == "https://cloud.langfuse.com"
+    assert settings.langfuse_environment == "development"
     assert settings.weixin_enabled is False
     assert settings.weixin_base_url == "https://ilinkai.weixin.qq.com"
     assert settings.weixin_timezone == "Asia/Shanghai"
@@ -42,4 +44,14 @@ def test_settings_rejects_invalid_weixin_digest_hour() -> None:
             database_url="postgresql+asyncpg://u:p@db/app",
             redis_url="redis://redis/0",
             weixin_digest_hour=24,
+        )
+
+
+def test_enabled_langfuse_requires_both_keys() -> None:
+    with pytest.raises(ValidationError, match="Langfuse credentials"):
+        Settings(
+            _env_file=None,
+            database_url="postgresql+asyncpg://u:p@db/app",
+            redis_url="redis://redis/0",
+            langfuse_enabled=True,
         )

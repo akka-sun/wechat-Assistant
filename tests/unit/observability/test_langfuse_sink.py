@@ -88,3 +88,36 @@ async def test_enabled_sink_exports_redacted_summary_to_one_run_trace() -> None:
     assert all(child.ended for child in root.children)
     assert root.ended is True
     assert client.flush_count == 1
+
+
+@pytest.mark.asyncio
+async def test_default_client_receives_explicit_production_configuration(monkeypatch) -> None:
+    captured = {}
+    client = FakeLangfuseClient()
+
+    class FakeModule:
+        @staticmethod
+        def Langfuse(**kwargs):
+            captured.update(kwargs)
+            return client
+
+    monkeypatch.setattr(
+        "insightflow.observability.langfuse_sink.import_module",
+        lambda _name: FakeModule,
+    )
+    sink = LangfuseEventSink(
+        enabled=True,
+        public_key="pk-test",
+        secret_key="sk-test",
+        base_url="https://cloud.langfuse.com",
+        environment="development",
+    )
+
+    await sink.emit(RuntimeEvent(trace_id="trace-config", event_type="run_started"))
+
+    assert captured == {
+        "public_key": "pk-test",
+        "secret_key": "sk-test",
+        "base_url": "https://cloud.langfuse.com",
+        "environment": "development",
+    }
