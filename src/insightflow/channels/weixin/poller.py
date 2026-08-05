@@ -1,0 +1,92 @@
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from typing import Protocol
+from uuid import uuid4
+
+from insightflow.channels.weixin.client import SessionExpiredError, WeixinClient
+from insightflow.channels.weixin.models import WeixinMessageType, WeixinUpdate
+
+ConversationHandler = Callable[[str, str, str], Awaitable[str]]
+logger = logging.getLogger(__name__)
+
+
+class StatePort(Protocol):
+    async def get_account(self, account_id: str): ...
+    async def accept_update(self, account_id: str, update: WeixinUpdate, trace_id: str) -> bool: ...
+    async def set_status(self, account_id: str, status: str) -> None: ...
+
+
+class PairingPort(Protocol):
+    async def observe(self, account_id: str, peer_id: str) -> str: ...
+
+
+def chunk_text(text: str, limit: int = 4000) -> list[str]:
+    if limit < 1:
+        raise ValueError("limit must be positive")
+    return [text[index:index + limit] for index in range(0, len(text), limit)]
+
+
+class WeixinPoller:
+    def __init__(
+        self,
+        account_id: str,
+        client: WeixinClient,
+        state: StatePort,
+        handler: ConversationHandler,
+        *,
+        pairing: PairingPort | None = None,
+        poll_timeout_seconds: float = 35,
+    ) -> None:
+        self._account_id = account_id
+        self._client = client
+        self._state = state
+        self._handler = handler
+        self._pairing = pairing
+        self._poll_timeout = poll_timeout_seconds
+        self._owner_lock = asyncio.Lock()
+        self._stop = asyncio.Event()
+
+    async def process(self, update: WeixinUpdate) -> None:
+        if update.message.message_type is not WeixinMessageType.TEXT:
+            return
+        account = await self._state.get_account(self._account_id)
+        if account.owner_id != update.message.peer_id:
+            if self._pairing is not None:
+                code = await self._pairing.observe(self._account_id, update.message.peer_id)
+                logger.warning("Weixin owner pairing requested; local approval code=%s", code)
+            return
+        trace_id = str(uuid4())
+        if not await self._state.accept_update(self._account_id, update, trace_id):
+            return
+        async with self._owner_lock:
+            reply = await self._handler(account.owner_id, update.message.text or "", trace_id)
+            for part in chunk_text(reply):
+                await self._client.send_text(
+                    account.owner_id, part, update.context_token, client_id=trace_id
+                )
+
+    async def run(self) -> None:
+        failures = 0
+        await self._state.set_status(self._account_id, "polling")
+        while not self._stop.is_set():
+            try:
+                account = await self._state.get_account(self._account_id)
+                updates = await self._client.get_updates(
+                    account.cursor, timeout_seconds=self._poll_timeout
+                )
+                for update in updates:
+                    await self.process(update)
+                failures = 0
+            except SessionExpiredError:
+                await self._state.set_status(self._account_id, "relogin_required")
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                failures += 1
+                await self._state.set_status(self._account_id, "degraded")
+                await asyncio.sleep(30 if failures >= 3 else 2)
+
+    def stop(self) -> None:
+        self._stop.set()
