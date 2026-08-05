@@ -227,13 +227,20 @@ class DeterministicReplayExecutor:
 class LearningLoopSystem:
     """Compose the production persistence and governance services with deterministic I/O."""
 
-    def __init__(self, *, session: AsyncSession, redis: RedisPort, user_id: str) -> None:
+    def __init__(
+        self,
+        *,
+        session: AsyncSession,
+        redis: RedisPort,
+        user_id: str,
+        delivery_client=None,
+    ) -> None:
         self._session = session
         self._user_id = user_id
         self._collector = DeterministicCollector(user_id)
         self._research_model = DeterministicResearchModel()
         self._lock = RedisLock(redis, prefix=f"insightflow:e2e:{user_id}:")
-        self._delivery_client = RecordingDeliveryClient()
+        self._delivery_client = delivery_client or RecordingDeliveryClient()
         self._delivery = DeliveryService(session, self._delivery_client)
         self._feedback = FeedbackService(session)
         self._episodes = EpisodeRecorder(session)

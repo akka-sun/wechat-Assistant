@@ -34,7 +34,9 @@ async def login(data_dir: Path) -> WeixinCredentials:
 
 
 def main() -> None:
-    credentials = asyncio.run(login(Path("/data/weixin")))
+    from insightflow.config import get_settings
+
+    credentials = asyncio.run(login(Path(get_settings().weixin_data_dir)))
     print(f"微信连接成功，account_id={credentials.account_id}")
 
 

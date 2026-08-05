@@ -1,5 +1,7 @@
 # InsightFlow
 
+个人微信 iLink 部署说明见 [docs/weixin-deployment.md](docs/weixin-deployment.md)。
+
 InsightFlow 是一个面向企业微信的信息研究 Agent 简历项目。项目实现 RSS、GitHub 与 arXiv 采集器、最小自研 Agent 循环、证据绑定和企业微信幂等投递，并提供不依赖外部密钥的确定性本地组合来复现完整学习闭环。用户反馈会进入记忆与技能候选流程；候选必须通过 Replay 评测和人工审批才能成为可复用的激活技能。
 
 项目重点不是套用现成 Agent 框架，而是展示 Agent 工程中的关键边界：有限步工具循环、上下文压缩、结构化输出校验、可追溯证据、分层记忆、受治理的技能沉淀、可观测性和离线评测。

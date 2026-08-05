@@ -46,6 +46,7 @@ class WeixinPoller:
         self._poll_timeout = poll_timeout_seconds
         self._owner_lock = asyncio.Lock()
         self._stop = asyncio.Event()
+        self.status = "ready"
 
     async def process(self, update: WeixinUpdate) -> None:
         if update.message.message_type is not WeixinMessageType.TEXT:
@@ -68,6 +69,7 @@ class WeixinPoller:
 
     async def run(self) -> None:
         failures = 0
+        self.status = "polling"
         await self._state.set_status(self._account_id, "polling")
         while not self._stop.is_set():
             try:
@@ -79,12 +81,14 @@ class WeixinPoller:
                     await self.process(update)
                 failures = 0
             except SessionExpiredError:
+                self.status = "relogin_required"
                 await self._state.set_status(self._account_id, "relogin_required")
                 return
             except asyncio.CancelledError:
                 raise
             except Exception:
                 failures += 1
+                self.status = "degraded"
                 await self._state.set_status(self._account_id, "degraded")
                 await asyncio.sleep(30 if failures >= 3 else 2)
 

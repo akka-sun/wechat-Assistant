@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from insightflow.channels.weixin.models import WeixinMessage, WeixinMessageType, WeixinUpdate
+from insightflow.channels.weixin.client import SessionExpiredError
 from insightflow.channels.weixin.poller import WeixinPoller, chunk_text
 
 
@@ -58,3 +59,16 @@ async def test_non_owner_never_reaches_agent(caplog) -> None:
 
 def test_chunk_text_preserves_all_characters() -> None:
     assert chunk_text("x" * 8001, 4000) == ["x" * 4000, "x" * 4000, "x"]
+
+
+@pytest.mark.asyncio
+async def test_expired_session_stops_with_health_status() -> None:
+    state = AsyncMock()
+    state.get_account.return_value = Account()
+    client = AsyncMock()
+    client.get_updates.side_effect = SessionExpiredError("expired")
+    poller = WeixinPoller("bot", client, state, AsyncMock())
+
+    await poller.run()
+
+    assert poller.status == "relogin_required"
