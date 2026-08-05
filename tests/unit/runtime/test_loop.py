@@ -114,4 +114,18 @@ async def test_loop_repairs_invalid_structured_output_once() -> None:
     assert result.title == "Repaired"
     assert len(model.requests) == 2
     assert "valid AgentResult JSON" in (model.requests[1][0][-1].content or "")
+    assert '"output_type"' in (model.requests[1][0][-1].content or "")
+    assert "json_invalid" in (model.requests[1][0][-1].content or "")
 
+
+@pytest.mark.asyncio
+async def test_loop_initial_prompt_contains_exact_result_contract() -> None:
+    model = FakeModel([final_response()])
+    runtime = AgentRuntime(model=model, tools=registry())
+
+    await runtime.run(request())
+
+    system_prompt = model.requests[0][0][0].content or ""
+    assert "Return only one JSON object" in system_prompt
+    assert '"output_type"' in system_prompt
+    assert '"digest"' in system_prompt

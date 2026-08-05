@@ -91,6 +91,11 @@ class WeixinPoller:
             except Exception:
                 failures += 1
                 self.status = "degraded"
+                logger.exception(
+                    "Weixin polling failed account_id=%s consecutive_failures=%s",
+                    self._account_id,
+                    failures,
+                )
                 await self._state.set_status(self._account_id, "degraded")
                 await asyncio.sleep(30 if failures >= 3 else 2)
 

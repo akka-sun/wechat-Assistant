@@ -4,7 +4,7 @@ import json
 from pydantic import ValidationError
 
 from insightflow.domain.models import AgentRequest, AgentResult
-from insightflow.runtime.context import ContextManager
+from insightflow.runtime.context import AGENT_RESULT_SCHEMA, ContextManager
 from insightflow.runtime.errors import (
     ContextBudgetExceeded,
     MaxStepsExceeded,
@@ -139,7 +139,7 @@ class AgentRuntime:
 
             try:
                 result = AgentResult.model_validate_json(response.message.content or "")
-            except (ValidationError, ValueError):
+            except (ValidationError, ValueError) as exc:
                 if repair_attempted:
                     await self._emit(request, "run_failed", step, {"code": "invalid_output"})
                     raise StructuredOutputError("Model did not return valid AgentResult JSON")
@@ -148,8 +148,9 @@ class AgentRuntime:
                     Message(
                         role=Role.USER,
                         content=(
-                            "Return only valid AgentResult JSON with title, summary, claims, "
-                            "and output_type. Repair the previous response."
+                            "Return only valid AgentResult JSON. Repair the previous response; "
+                            "do not add Markdown fences or commentary. Validation error: "
+                            f"{exc}. Exact JSON Schema: {AGENT_RESULT_SCHEMA}"
                         ),
                     )
                 )

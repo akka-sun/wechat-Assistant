@@ -1,4 +1,6 @@
 from unittest.mock import AsyncMock
+import asyncio
+import logging
 
 import pytest
 
@@ -90,3 +92,22 @@ async def test_empty_poll_persists_advanced_cursor() -> None:
     await poller.run()
 
     state.save_cursor.assert_awaited_once_with("bot", "cursor-2")
+
+
+@pytest.mark.asyncio
+async def test_poll_failure_logs_exception_details(caplog, monkeypatch) -> None:
+    state = AsyncMock()
+    state.get_account.return_value = Account()
+    client = AsyncMock()
+    client.get_updates.side_effect = [RuntimeError("agent output invalid")]
+    poller = WeixinPoller("bot", client, state, AsyncMock())
+
+    async def stop_after_failure(_seconds: float) -> None:
+        poller.stop()
+
+    monkeypatch.setattr(asyncio, "sleep", stop_after_failure)
+    with caplog.at_level(logging.ERROR):
+        await poller.run()
+
+    assert "Weixin polling failed" in caplog.text
+    assert "agent output invalid" in caplog.text
