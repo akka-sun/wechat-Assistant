@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     summary_model_base_url: str | None = None
     summary_model_name: str | None = None
     summary_model_api_key: SecretStr | None = None
+    web_search_rss_urls: list[str] = Field(default_factory=list)
+    web_search_github_repositories: list[str] = Field(default_factory=list)
+    web_search_arxiv_categories: list[str] = Field(
+        default_factory=lambda: ["cs.AI", "cs.CL"]
+    )
+    github_token: SecretStr | None = None
     wecom_webhook_url: str | None = None
     wecom_admin_user_ids: list[str] = Field(default_factory=list)
     wecom_callback_secret: SecretStr | None = Field(default=None, min_length=32)

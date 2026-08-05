@@ -28,6 +28,9 @@ def test_settings_uses_safe_agent_defaults() -> None:
     assert settings.weixin_timezone == "Asia/Shanghai"
     assert settings.weixin_digest_hour == 9
     assert settings.weixin_poll_timeout_seconds == 35.0
+    assert settings.web_search_arxiv_categories == ["cs.AI", "cs.CL"]
+    assert settings.web_search_rss_urls == []
+    assert settings.web_search_github_repositories == []
 
 
 def test_settings_rejects_invalid_weixin_digest_hour() -> None:

@@ -5,6 +5,10 @@ import httpx
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from insightflow.collectors.arxiv import ArxivCollector
+from insightflow.collectors.base import Collector
+from insightflow.collectors.github import GitHubCollector
+from insightflow.collectors.rss import RSSCollector
 from insightflow.config import Settings
 from insightflow.db.repositories.context_artifacts import ContextArtifactRepository
 from insightflow.db.tables import EvidenceRow
@@ -20,8 +24,10 @@ from insightflow.runtime.tools import ToolRegistry
 from insightflow.skills.catalog import SkillCatalog
 from insightflow.skills.repository import SkillRepository
 from insightflow.tools.memory_tools import build_memory_tools
+from insightflow.tools.collector_web_search import CollectorWebSearch
 from insightflow.tools.models import EvidenceRecord
 from insightflow.tools.search_items import build_search_items_tool
+from insightflow.tools.search_web import build_search_web_tool
 from insightflow.tools.skill_tools import build_skill_tools
 
 
@@ -38,11 +44,18 @@ def render_agent_result(result: AgentResult) -> str:
 
 
 class ResearchDependencies:
-    def __init__(self, session: AsyncSession, user_id: str, trace_id: str) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        user_id: str,
+        trace_id: str,
+        web_search: CollectorWebSearch,
+    ) -> None:
         self._session = session
         self._user_id = user_id
         self.memory = MemoryCurator(MemoryRepository(session))
         self.skills = SkillCatalog(SkillRepository(session), trace_id)
+        self._web_search = web_search
 
     async def search_items(
         self, query: str, topic: str | None, limit: int
@@ -60,6 +73,9 @@ class ResearchDependencies:
             )
             for row in rows
         ]
+
+    async def search_web(self, query: str, limit: int) -> list[EvidenceRecord]:
+        return await self._web_search.search_web(query, limit)
 
     async def recall_memory(self, user_id: str, query: str, limit: int) -> list[dict]:
         return await self.memory.recall_memory(user_id, query, limit)
@@ -87,6 +103,38 @@ def _model(
     )
 
 
+def build_live_collectors(settings: Settings, http: httpx.AsyncClient) -> list[Collector]:
+    collectors: list[Collector] = [
+        ArxivCollector(http, category) for category in settings.web_search_arxiv_categories
+    ]
+    collectors.extend(
+        RSSCollector(http, url, f"rss:{index}")
+        for index, url in enumerate(settings.web_search_rss_urls, start=1)
+    )
+    token = settings.github_token.get_secret_value() if settings.github_token else None
+    for repository in settings.web_search_github_repositories:
+        owner, separator, repo = repository.partition("/")
+        if separator and owner and repo:
+            collectors.append(GitHubCollector(http, owner, repo, token))
+    return collectors
+
+
+def build_conversation_tool_registry(
+    dependencies: Any,
+    *,
+    trace_id: str,
+    event_sink: Any | None = None,
+) -> ToolRegistry:
+    registry = ToolRegistry(event_sink=event_sink, trace_id=trace_id)
+    registry.register(build_search_items_tool(dependencies))
+    registry.register(build_search_web_tool(dependencies))
+    for tool in build_memory_tools(dependencies):
+        registry.register(tool)
+    for tool in build_skill_tools(dependencies):
+        registry.register(tool)
+    return registry
+
+
 def build_conversation_handler(
     settings: Settings,
     session_factory: async_sessionmaker[AsyncSession],
@@ -112,10 +160,11 @@ def build_conversation_handler(
                 else settings.model_api_key.get_secret_value()
             ),
         )
+    web_search = CollectorWebSearch(build_live_collectors(settings, http))
 
     async def handle(user_id: str, text: str, trace_id: str) -> str:
         async with session_factory() as session:
-            dependencies = ResearchDependencies(session, user_id, trace_id)
+            dependencies = ResearchDependencies(session, user_id, trace_id, web_search)
             memories = await dependencies.memory.recall_memory(user_id, text, 5)
             skills = [item.model_dump(mode="json") for item in await dependencies.skills.list_active()]
             if is_explicit_preference(text):
@@ -126,12 +175,9 @@ def build_conversation_handler(
                 memories = await dependencies.memory.recall_memory(user_id, text, 5)
 
             sink = PostgresEventSink(session)
-            registry = ToolRegistry(event_sink=sink, trace_id=trace_id)
-            registry.register(build_search_items_tool(dependencies))
-            for tool in build_memory_tools(dependencies):
-                registry.register(tool)
-            for tool in build_skill_tools(dependencies):
-                registry.register(tool)
+            registry = build_conversation_tool_registry(
+                dependencies, trace_id=trace_id, event_sink=sink
+            )
             context = ContextManager(
                 summary_model=ModelSummaryAdapter(summary_model),
                 artifact_store=ContextArtifactRepository(session),

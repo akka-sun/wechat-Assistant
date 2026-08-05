@@ -129,3 +129,5 @@ async def test_loop_initial_prompt_contains_exact_result_contract() -> None:
     assert "Return only one JSON object" in system_prompt
     assert '"output_type"' in system_prompt
     assert '"digest"' in system_prompt
+    assert "search_web" in system_prompt
+    assert "current or recent information" in system_prompt
