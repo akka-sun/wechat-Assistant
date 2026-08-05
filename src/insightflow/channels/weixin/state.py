@@ -26,7 +26,9 @@ class WeixinStateRepository:
     async def get_account(self, account_id: str) -> WeixinAccountRow:
         row = (
             await self._session.execute(
-                select(WeixinAccountRow).where(WeixinAccountRow.account_id == account_id)
+                select(WeixinAccountRow)
+                .where(WeixinAccountRow.account_id == account_id)
+                .execution_options(populate_existing=True)
             )
         ).scalar_one_or_none()
         if row is None:

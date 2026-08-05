@@ -17,6 +17,7 @@ def test_settings_uses_safe_agent_defaults() -> None:
     settings = Settings(
         database_url="postgresql+asyncpg://u:p@db/app",
         redis_url="redis://redis/0",
+        weixin_enabled=False,
     )
 
     assert settings.agent_max_steps == 6

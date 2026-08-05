@@ -10,6 +10,7 @@ async def test_health_returns_service_identity() -> None:
     settings = Settings(
         database_url="postgresql+asyncpg://u:p@db/app",
         redis_url="redis://redis/0",
+        weixin_enabled=False,
     )
 
     transport = httpx.ASGITransport(app=create_app(settings))

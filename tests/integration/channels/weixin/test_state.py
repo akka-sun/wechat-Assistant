@@ -42,3 +42,20 @@ async def test_owner_cannot_be_replaced_remotely() -> None:
         await repository.pair_owner(account_id, "owner-a")
         with pytest.raises(OwnerAlreadyPaired):
             await repository.pair_owner(account_id, "owner-b")
+
+
+@pytest.mark.asyncio
+async def test_long_lived_repository_observes_owner_paired_by_another_session() -> None:
+    factory = create_session_factory(os.environ["TEST_DATABASE_URL"])
+    account_id = f"bot-{uuid4()}"
+    async with factory() as poll_session:
+        polling_repository = WeixinStateRepository(poll_session)
+        cached = await polling_repository.ensure_account(account_id)
+        assert cached.owner_id is None
+
+        async with factory() as cli_session:
+            await WeixinStateRepository(cli_session).pair_owner(account_id, "owner")
+
+        refreshed = await polling_repository.get_account(account_id)
+
+    assert refreshed.owner_id == "owner"
