@@ -1,0 +1,151 @@
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from insightflow.config import Settings
+from insightflow.db.repositories.context_artifacts import ContextArtifactRepository
+from insightflow.db.tables import EvidenceRow
+from insightflow.domain.models import AgentRequest, AgentResult
+from insightflow.memory.curator import MemoryCurator
+from insightflow.memory.repository import MemoryRepository
+from insightflow.observability.postgres_sink import PostgresEventSink
+from insightflow.runtime.context import ContextManager
+from insightflow.runtime.loop import AgentRuntime
+from insightflow.runtime.openai_model import OpenAICompatibleModel
+from insightflow.runtime.summary import ModelSummaryAdapter
+from insightflow.runtime.tools import ToolRegistry
+from insightflow.skills.catalog import SkillCatalog
+from insightflow.skills.repository import SkillRepository
+from insightflow.tools.memory_tools import build_memory_tools
+from insightflow.tools.models import EvidenceRecord
+from insightflow.tools.search_items import build_search_items_tool
+from insightflow.tools.skill_tools import build_skill_tools
+
+
+def is_explicit_preference(text: str) -> bool:
+    normalized = text.casefold()
+    return any(marker in normalized for marker in ("以后", "记住", "我偏好", "i prefer"))
+
+
+def render_agent_result(result: AgentResult) -> str:
+    claims = "\n".join(
+        f"- {claim.text}（置信度 {claim.confidence:.0%}）" for claim in result.claims
+    )
+    return f"## {result.title}\n\n{result.summary}" + (f"\n\n{claims}" if claims else "")
+
+
+class ResearchDependencies:
+    def __init__(self, session: AsyncSession, user_id: str, trace_id: str) -> None:
+        self._session = session
+        self._user_id = user_id
+        self.memory = MemoryCurator(MemoryRepository(session))
+        self.skills = SkillCatalog(SkillRepository(session), trace_id)
+
+    async def search_items(
+        self, query: str, topic: str | None, limit: int
+    ) -> list[EvidenceRecord]:
+        terms = [term for term in query.split() if len(term) > 1][:5]
+        filters = [EvidenceRow.excerpt.ilike(f"%{term}%") for term in terms]
+        statement = select(EvidenceRow).order_by(EvidenceRow.published_at.desc()).limit(limit)
+        if filters:
+            statement = statement.where(or_(*filters))
+        rows = (await self._session.execute(statement)).scalars()
+        return [
+            EvidenceRecord(
+                id=str(row.id), url=row.url, excerpt=row.excerpt,
+                published_at=row.published_at, source_kind=row.source_kind,
+            )
+            for row in rows
+        ]
+
+    async def recall_memory(self, user_id: str, query: str, limit: int) -> list[dict]:
+        return await self.memory.recall_memory(user_id, query, limit)
+
+    async def save_candidate_memory(
+        self, user_id: str, content: str, evidence_ids: list[str], status: str
+    ) -> dict:
+        return await self.memory.save_candidate_memory(user_id, content, evidence_ids, status)
+
+    async def list_skills(self):
+        return await self.skills.list_skills()
+
+    async def load_skill(self, name: str):
+        return await self.skills.load_skill(name)
+
+
+def _model(
+    http: httpx.AsyncClient,
+    base_url: str,
+    name: str,
+    api_key: str,
+) -> OpenAICompatibleModel:
+    return OpenAICompatibleModel(
+        client=http, base_url=base_url, api_key=api_key, model_name=name
+    )
+
+
+def build_conversation_handler(
+    settings: Settings,
+    session_factory: async_sessionmaker[AsyncSession],
+    http: httpx.AsyncClient,
+) -> Callable[[str, str, str], Any]:
+    if settings.model_api_key is None:
+        raise ValueError("MODEL_API_KEY is required when the personal WeChat channel is enabled")
+    main_model = _model(
+        http,
+        settings.model_base_url,
+        settings.model_name,
+        settings.model_api_key.get_secret_value(),
+    )
+    summary_model = main_model
+    if settings.summary_model_name or settings.summary_model_api_key:
+        summary_model = _model(
+            http,
+            settings.summary_model_base_url or settings.model_base_url,
+            settings.summary_model_name or settings.model_name,
+            (
+                settings.summary_model_api_key.get_secret_value()
+                if settings.summary_model_api_key
+                else settings.model_api_key.get_secret_value()
+            ),
+        )
+
+    async def handle(user_id: str, text: str, trace_id: str) -> str:
+        async with session_factory() as session:
+            dependencies = ResearchDependencies(session, user_id, trace_id)
+            memories = await dependencies.memory.recall_memory(user_id, text, 5)
+            skills = [item.model_dump(mode="json") for item in await dependencies.skills.list_active()]
+            if is_explicit_preference(text):
+                candidate = await dependencies.memory.propose(
+                    user_id, text, [trace_id], "explicit_user", conflict_key="chat_preference"
+                )
+                await dependencies.memory.activate(candidate.id)
+                memories = await dependencies.memory.recall_memory(user_id, text, 5)
+
+            sink = PostgresEventSink(session)
+            registry = ToolRegistry(event_sink=sink, trace_id=trace_id)
+            registry.register(build_search_items_tool(dependencies))
+            for tool in build_memory_tools(dependencies):
+                registry.register(tool)
+            for tool in build_skill_tools(dependencies):
+                registry.register(tool)
+            context = ContextManager(
+                summary_model=ModelSummaryAdapter(summary_model),
+                artifact_store=ContextArtifactRepository(session),
+            )
+            request = AgentRequest(run_id=trace_id, user_id=user_id, objective=text)
+            runtime = AgentRuntime(
+                model=main_model,
+                tools=registry,
+                event_sink=sink,
+                context_manager=context,
+                max_steps=settings.agent_max_steps,
+                timeout_seconds=settings.model_timeout_seconds,
+            )
+            result = await runtime.run(request, context.build(request, memories, skills))
+            return render_agent_result(result)
+
+    return handle

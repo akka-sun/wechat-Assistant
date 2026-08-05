@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     redis_url: str
     agent_max_steps: int = Field(default=6, ge=1, le=12)
     model_timeout_seconds: float = Field(default=30.0, gt=0)
+    model_base_url: str = "https://api.openai.com/v1"
+    model_name: str = "gpt-4.1-mini"
+    model_api_key: SecretStr | None = None
+    summary_model_base_url: str | None = None
+    summary_model_name: str | None = None
+    summary_model_api_key: SecretStr | None = None
     wecom_webhook_url: str | None = None
     wecom_admin_user_ids: list[str] = Field(default_factory=list)
     wecom_callback_secret: SecretStr | None = Field(default=None, min_length=32)
