@@ -105,6 +105,28 @@ class WeixinClient:
             15,
         )
 
+    async def get_typing_ticket(self, peer_id: str, context_token: str) -> str:
+        data = await self._post(
+            "ilink/bot/getconfig",
+            {"ilink_user_id": peer_id, "context_token": context_token},
+            15,
+        )
+        ticket = str(data.get("typing_ticket") or "")
+        if not ticket:
+            raise WeixinError("iLink getconfig returned no typing ticket")
+        return ticket
+
+    async def send_typing(self, peer_id: str, ticket: str, *, active: bool) -> None:
+        await self._post(
+            "ilink/bot/sendtyping",
+            {
+                "ilink_user_id": peer_id,
+                "typing_ticket": ticket,
+                "status": 1 if active else 2,
+            },
+            15,
+        )
+
     @staticmethod
     def _normalize(raw: dict, cursor: str) -> WeixinUpdate:
         text = next(

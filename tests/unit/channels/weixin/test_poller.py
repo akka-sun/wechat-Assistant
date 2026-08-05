@@ -31,6 +31,7 @@ async def test_owner_message_runs_once_and_sends_reply() -> None:
     state.get_account.return_value = Account()
     state.accept_update.side_effect = [True, False]
     client = AsyncMock()
+    client.get_typing_ticket.return_value = "ticket-1"
     handler = AsyncMock(return_value="answer")
     poller = WeixinPoller("bot", client, state, handler)
 
@@ -41,6 +42,47 @@ async def test_owner_message_runs_once_and_sends_reply() -> None:
     client.send_text.assert_awaited_once_with(
         "owner", "answer", "ctx", client_id=handler.await_args.args[2]
     )
+    assert [call.kwargs["active"] for call in client.send_typing.await_args_list] == [True, False]
+
+
+@pytest.mark.asyncio
+async def test_typing_is_refreshed_during_long_agent_run() -> None:
+    state = AsyncMock()
+    state.get_account.return_value = Account()
+    state.accept_update.return_value = True
+    client = AsyncMock()
+    client.get_typing_ticket.return_value = "ticket-1"
+
+    async def slow_handler(*_args) -> str:
+        await asyncio.sleep(0.025)
+        return "answer"
+
+    poller = WeixinPoller(
+        "bot", client, state, slow_handler, typing_refresh_seconds=0.01
+    )
+
+    await poller.process(update())
+
+    active_values = [call.kwargs["active"] for call in client.send_typing.await_args_list]
+    assert active_values[0] is True
+    assert active_values[-1] is False
+    assert active_values.count(True) >= 2
+
+
+@pytest.mark.asyncio
+async def test_typing_failure_does_not_block_agent_reply() -> None:
+    state = AsyncMock()
+    state.get_account.return_value = Account()
+    state.accept_update.return_value = True
+    client = AsyncMock()
+    client.get_typing_ticket.side_effect = RuntimeError("typing unavailable")
+    handler = AsyncMock(return_value="answer")
+    poller = WeixinPoller("bot", client, state, handler)
+
+    await poller.process(update())
+
+    handler.assert_awaited_once()
+    client.send_text.assert_awaited_once()
 
 
 @pytest.mark.asyncio

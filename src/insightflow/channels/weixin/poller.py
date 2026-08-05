@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Protocol
@@ -38,6 +39,7 @@ class WeixinPoller:
         *,
         pairing: PairingPort | None = None,
         poll_timeout_seconds: float = 35,
+        typing_refresh_seconds: float = 5,
     ) -> None:
         self._account_id = account_id
         self._client = client
@@ -45,6 +47,7 @@ class WeixinPoller:
         self._handler = handler
         self._pairing = pairing
         self._poll_timeout = poll_timeout_seconds
+        self._typing_refresh = typing_refresh_seconds
         self._owner_lock = asyncio.Lock()
         self._stop = asyncio.Event()
         self.status = "ready"
@@ -62,11 +65,49 @@ class WeixinPoller:
         if not await self._state.accept_update(self._account_id, update, trace_id):
             return
         async with self._owner_lock:
-            reply = await self._handler(account.owner_id, update.message.text or "", trace_id)
-            for part in chunk_text(reply):
-                await self._client.send_text(
-                    account.owner_id, part, update.context_token, client_id=trace_id
+            ticket = await self._start_typing(account.owner_id, update.context_token)
+            refresh_task = (
+                asyncio.create_task(self._refresh_typing(account.owner_id, ticket))
+                if ticket else None
+            )
+            try:
+                reply = await self._handler(
+                    account.owner_id, update.message.text or "", trace_id
                 )
+                for part in chunk_text(reply):
+                    await self._client.send_text(
+                        account.owner_id, part, update.context_token, client_id=trace_id
+                    )
+            finally:
+                if refresh_task is not None:
+                    refresh_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await refresh_task
+                if ticket:
+                    await self._stop_typing(account.owner_id, ticket)
+
+    async def _start_typing(self, peer_id: str, context_token: str) -> str | None:
+        try:
+            ticket = await self._client.get_typing_ticket(peer_id, context_token)
+            await self._client.send_typing(peer_id, ticket, active=True)
+            return ticket
+        except Exception:
+            logger.warning("Unable to start Weixin typing indicator", exc_info=True)
+            return None
+
+    async def _refresh_typing(self, peer_id: str, ticket: str) -> None:
+        while True:
+            await asyncio.sleep(self._typing_refresh)
+            try:
+                await self._client.send_typing(peer_id, ticket, active=True)
+            except Exception:
+                logger.warning("Unable to refresh Weixin typing indicator", exc_info=True)
+
+    async def _stop_typing(self, peer_id: str, ticket: str) -> None:
+        try:
+            await self._client.send_typing(peer_id, ticket, active=False)
+        except Exception:
+            logger.warning("Unable to stop Weixin typing indicator", exc_info=True)
 
     async def run(self) -> None:
         failures = 0

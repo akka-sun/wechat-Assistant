@@ -30,6 +30,41 @@ async def test_send_text_uses_ilink_contract() -> None:
 
 
 @pytest.mark.asyncio
+async def test_get_typing_ticket_uses_conversation_context() -> None:
+    seen: httpx.Request | None = None
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal seen
+        seen = request
+        return httpx.Response(200, json={"ret": 0, "typing_ticket": "ticket-1"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        client = WeixinClient(WeixinCredentials(account_id="bot", token="secret"), http)
+        ticket = await client.get_typing_ticket("owner", "ctx-1")
+
+    assert ticket == "ticket-1"
+    assert seen is not None
+    assert seen.url.path == "/ilink/bot/getconfig"
+    assert json.loads(seen.content)["context_token"] == "ctx-1"
+
+
+@pytest.mark.asyncio
+async def test_send_typing_maps_boolean_to_ilink_status() -> None:
+    statuses: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        statuses.append(json.loads(request.content)["status"])
+        return httpx.Response(200, json={"ret": 0})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        client = WeixinClient(WeixinCredentials(account_id="bot", token="secret"), http)
+        await client.send_typing("owner", "ticket-1", active=True)
+        await client.send_typing("owner", "ticket-1", active=False)
+
+    assert statuses == [1, 2]
+
+
+@pytest.mark.asyncio
 async def test_get_updates_normalizes_text_messages() -> None:
     payload = {
         "ret": 0,
