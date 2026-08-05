@@ -33,7 +33,7 @@ def create_app(
     """Build the HTTP application without performing external I/O."""
 
     resolved_settings = settings or get_settings()
-    scheduler = AsyncIOScheduler(timezone="UTC")
+    scheduler = AsyncIOScheduler(timezone=resolved_settings.weixin_timezone)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -94,7 +94,7 @@ def create_app(
     scheduler.add_job(
         scheduled_digest_entrypoint,
         "cron",
-        hour=9,
+        hour=resolved_settings.weixin_digest_hour,
         args=[app],
         id="deliver-digests",
         replace_existing=True,
