@@ -41,4 +41,4 @@ def test_credentials_hide_token_from_repr() -> None:
     credentials = WeixinCredentials(account_id="bot-1", token="secret-token")
 
     assert "secret-token" not in repr(credentials)
-    assert str(credentials.base_url) == "https://ilinkai.weixin.qq.com"
+    assert str(credentials.base_url) == "https://ilinkai.weixin.qq.com/"

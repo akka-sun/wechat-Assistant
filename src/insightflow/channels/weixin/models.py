@@ -12,7 +12,7 @@ class WeixinMessageType(StrEnum):
 class WeixinCredentials(BaseModel):
     account_id: str = Field(min_length=1, max_length=128)
     token: SecretStr
-    base_url: AnyHttpUrl = "https://ilinkai.weixin.qq.com"
+    base_url: AnyHttpUrl = AnyHttpUrl("https://ilinkai.weixin.qq.com")
 
 
 class WeixinChannelSettings(BaseModel):
