@@ -10,6 +10,10 @@ from insightflow.channels.weixin.models import WeixinMessageType, WeixinUpdate
 
 ConversationHandler = Callable[[str, str, str], Awaitable[str]]
 logger = logging.getLogger(__name__)
+AGENT_FAILURE_REPLY = (
+    "本次任务暂时无法完成，可能是搜索次数达到上限或外部数据源不可用。"
+    "请缩小时间范围、补充关键词或稍后重试。"
+)
 
 
 class StatePort(Protocol):
@@ -71,9 +75,13 @@ class WeixinPoller:
                 if ticket else None
             )
             try:
-                reply = await self._handler(
-                    account.owner_id, update.message.text or "", trace_id
-                )
+                try:
+                    reply = await self._handler(
+                        account.owner_id, update.message.text or "", trace_id
+                    )
+                except Exception:
+                    logger.exception("Agent failed; sending visible Weixin fallback")
+                    reply = AGENT_FAILURE_REPLY
                 for part in chunk_text(reply):
                     await self._client.send_text(
                         account.owner_id, part, update.context_token, client_id=trace_id

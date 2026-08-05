@@ -13,16 +13,15 @@ from insightflow.collectors.base import (
 
 
 class ArxivCollector:
-    def __init__(self, client: httpx.AsyncClient, category: str, max_results: int = 100) -> None:
+    def __init__(self, client: httpx.AsyncClient, max_results: int = 100) -> None:
         self._client = client
-        self._category = category
         self._max_results = max_results
 
     async def collect(self, cursor: str | None) -> CollectBatch:
         response = await self._client.get(
             "https://export.arxiv.org/api/query",
             params={
-                "search_query": f"cat:{self._category}",
+                "search_query": "all:*",
                 "sortBy": "submittedDate",
                 "sortOrder": "descending",
                 "max_results": self._max_results,
@@ -42,7 +41,7 @@ class ArxivCollector:
             canonical_url = self._canonical_link(entry, entry_id)
             items.append(
                 CollectedItem(
-                    source=f"arxiv:{self._category}",
+                    source="arxiv",
                     external_id=external_id,
                     canonical_url=canonical_url,
                     title=" ".join(str(entry.get("title", "")).split()),

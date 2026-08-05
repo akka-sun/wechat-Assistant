@@ -42,7 +42,7 @@ def test_settings_uses_safe_agent_defaults(monkeypatch: pytest.MonkeyPatch) -> N
     assert settings.weixin_timezone == "Asia/Shanghai"
     assert settings.weixin_digest_hour == 9
     assert settings.weixin_poll_timeout_seconds == 35.0
-    assert settings.web_search_arxiv_categories == ["cs.AI", "cs.CL"]
+    assert not hasattr(settings, "web_search_arxiv_categories")
     assert settings.web_search_rss_urls == []
     assert not hasattr(settings, "web_search_github_repositories")
 

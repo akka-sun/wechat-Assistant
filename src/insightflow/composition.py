@@ -116,9 +116,7 @@ def _model(
 
 
 def build_live_collectors(settings: Settings, http: httpx.AsyncClient) -> list[Collector]:
-    collectors: list[Collector] = [
-        ArxivCollector(http, category) for category in settings.web_search_arxiv_categories
-    ]
+    collectors: list[Collector] = [ArxivCollector(http)]
     collectors.extend(
         RSSCollector(http, url, f"rss:{index}")
         for index, url in enumerate(settings.web_search_rss_urls, start=1)

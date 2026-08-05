@@ -4,7 +4,6 @@ import pytest
 from pydantic import BaseModel
 
 from insightflow.domain.models import AgentRequest
-from insightflow.runtime.errors import MaxStepsExceeded
 from insightflow.runtime.events import InMemoryEventSink
 from insightflow.runtime.loop import AgentRuntime
 from insightflow.runtime.messages import Message, ModelResponse, Role, ToolCall
@@ -122,14 +121,19 @@ async def test_loop_emits_complete_model_and_tool_content_when_opted_in() -> Non
 
 
 @pytest.mark.asyncio
-async def test_loop_stops_after_exactly_six_model_turns() -> None:
-    model = FakeModel([tool_response(f"call-{index}") for index in range(6)])
+async def test_last_model_turn_forces_synthesis_without_tools() -> None:
+    model = FakeModel(
+        [tool_response(f"call-{index}") for index in range(5)] + [final_response()]
+    )
     runtime = AgentRuntime(model=model, tools=registry(), max_steps=6)
 
-    with pytest.raises(MaxStepsExceeded, match="6 model turns"):
-        await runtime.run(request())
+    result = await runtime.run(request())
 
+    assert result.title == "Update"
     assert len(model.requests) == 6
+    final_messages, final_tools, _timeout = model.requests[-1]
+    assert final_tools == []
+    assert "Do not call tools" in (final_messages[-1].content or "")
 
 
 @pytest.mark.asyncio

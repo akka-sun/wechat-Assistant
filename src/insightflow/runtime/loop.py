@@ -106,6 +106,18 @@ class AgentRuntime:
                 )
             if compaction.strategy == "semantic":
                 semantic_compactions += 1
+            final_turn = step == self._max_steps
+            if final_turn:
+                messages.append(
+                    Message(
+                        role=Role.USER,
+                        content=(
+                            "This is the final model turn. Do not call tools. "
+                            "Synthesize the best possible AgentResult JSON from the evidence "
+                            "already available. State uncertainty and missing evidence clearly."
+                        ),
+                    )
+                )
             model_started_payload = {}
             if self._emit_content:
                 model_started_payload["messages"] = [
@@ -117,7 +129,7 @@ class AgentRuntime:
                 async with asyncio.timeout(self._timeout_seconds):
                     response = await self._model.complete(
                         messages,
-                        self._tools.definitions(),
+                        [] if final_turn else self._tools.definitions(),
                         self._timeout_seconds,
                     )
             except TimeoutError as exc:

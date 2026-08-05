@@ -1,11 +1,11 @@
-from unittest.mock import AsyncMock
 import asyncio
 import logging
+from unittest.mock import AsyncMock
 
 import pytest
 
-from insightflow.channels.weixin.models import WeixinMessage, WeixinMessageType, WeixinUpdate
 from insightflow.channels.weixin.client import SessionExpiredError
+from insightflow.channels.weixin.models import WeixinMessage, WeixinMessageType, WeixinUpdate
 from insightflow.channels.weixin.poller import WeixinPoller, chunk_text
 
 
@@ -83,6 +83,22 @@ async def test_typing_failure_does_not_block_agent_reply() -> None:
 
     handler.assert_awaited_once()
     client.send_text.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_agent_failure_sends_visible_fallback_reply() -> None:
+    state = AsyncMock()
+    state.get_account.return_value = Account()
+    state.accept_update.return_value = True
+    client = AsyncMock()
+    client.get_typing_ticket.return_value = "ticket-1"
+    handler = AsyncMock(side_effect=RuntimeError("agent failed"))
+    poller = WeixinPoller("bot", client, state, handler)
+
+    await poller.process(update())
+
+    client.send_text.assert_awaited_once()
+    assert "暂时无法完成" in client.send_text.await_args.args[1]
 
 
 @pytest.mark.asyncio

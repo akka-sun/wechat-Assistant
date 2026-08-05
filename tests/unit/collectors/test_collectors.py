@@ -84,14 +84,15 @@ async def test_github_collector_preserves_cursor_on_not_modified() -> None:
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_arxiv_collector_maps_paper_categories() -> None:
+async def test_arxiv_collector_searches_all_research_fields() -> None:
     route = respx.get("https://export.arxiv.org/api/query").mock(
         return_value=httpx.Response(200, content=(FIXTURES / "arxiv.xml").read_bytes())
     )
     async with httpx.AsyncClient() as client:
-        batch = await ArxivCollector(client, category="cs.AI").collect(None)
+        batch = await ArxivCollector(client).collect(None)
 
     assert route.called
+    assert route.calls.last.request.url.params["search_query"] == "all:*"
     assert batch.items[0].external_id == "2608.00001v1"
     assert batch.items[0].canonical_url == "https://arxiv.org/abs/2608.00001"
     assert batch.items[0].metadata["categories"] == ["cs.AI", "cs.LG"]
