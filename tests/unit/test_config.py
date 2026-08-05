@@ -7,6 +7,7 @@ from insightflow.config import Settings
 def test_settings_rejects_non_positive_agent_steps() -> None:
     with pytest.raises(ValidationError, match="agent_max_steps"):
         Settings(
+            _env_file=None,
             database_url="postgresql+asyncpg://u:p@db/app",
             redis_url="redis://redis/0",
             agent_max_steps=0,
@@ -15,6 +16,7 @@ def test_settings_rejects_non_positive_agent_steps() -> None:
 
 def test_settings_uses_safe_agent_defaults() -> None:
     settings = Settings(
+        _env_file=None,
         database_url="postgresql+asyncpg://u:p@db/app",
         redis_url="redis://redis/0",
         weixin_enabled=False,
@@ -30,12 +32,13 @@ def test_settings_uses_safe_agent_defaults() -> None:
     assert settings.weixin_poll_timeout_seconds == 35.0
     assert settings.web_search_arxiv_categories == ["cs.AI", "cs.CL"]
     assert settings.web_search_rss_urls == []
-    assert settings.web_search_github_repositories == []
+    assert not hasattr(settings, "web_search_github_repositories")
 
 
 def test_settings_rejects_invalid_weixin_digest_hour() -> None:
     with pytest.raises(ValidationError, match="weixin_digest_hour"):
         Settings(
+            _env_file=None,
             database_url="postgresql+asyncpg://u:p@db/app",
             redis_url="redis://redis/0",
             weixin_digest_hour=24,
