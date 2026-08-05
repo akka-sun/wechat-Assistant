@@ -10,6 +10,7 @@ from insightflow.channels.weixin.models import (
     WeixinMessage,
     WeixinMessageType,
     WeixinUpdate,
+    WeixinUpdateBatch,
 )
 
 APP_CLIENT_VERSION = str((2 << 16) | (2 << 8))
@@ -66,14 +67,19 @@ class WeixinClient:
             raise WeixinError(f"iLink {endpoint} returned error code {code}")
         return data
 
-    async def get_updates(self, cursor: str, *, timeout_seconds: float) -> list[WeixinUpdate]:
+    async def get_updates(
+        self, cursor: str, *, timeout_seconds: float
+    ) -> WeixinUpdateBatch:
         data = await self._post(
             "ilink/bot/getupdates",
             {"get_updates_buf": cursor},
             timeout_seconds + 5,
         )
         next_cursor = str(data.get("get_updates_buf") or cursor or "initial")
-        return [self._normalize(raw, next_cursor) for raw in data.get("msgs", [])]
+        return WeixinUpdateBatch(
+            cursor=next_cursor,
+            updates=[self._normalize(raw, next_cursor) for raw in data.get("msgs", [])],
+        )
 
     async def send_text(
         self,

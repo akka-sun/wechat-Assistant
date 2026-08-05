@@ -72,3 +72,21 @@ async def test_expired_session_stops_with_health_status() -> None:
     await poller.run()
 
     assert poller.status == "relogin_required"
+
+
+@pytest.mark.asyncio
+async def test_empty_poll_persists_advanced_cursor() -> None:
+    from insightflow.channels.weixin.models import WeixinUpdateBatch
+
+    state = AsyncMock()
+    state.get_account.return_value = Account()
+    client = AsyncMock()
+    client.get_updates.side_effect = [
+        WeixinUpdateBatch(cursor="cursor-2", updates=[]),
+        SessionExpiredError("stop"),
+    ]
+    poller = WeixinPoller("bot", client, state, AsyncMock())
+
+    await poller.run()
+
+    state.save_cursor.assert_awaited_once_with("bot", "cursor-2")

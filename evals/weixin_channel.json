@@ -1,0 +1,13 @@
+{
+  "version": "weixin-channel-v1",
+  "cases": [
+    {"id": "owner-only", "expected": "non-owner rejected before model"},
+    {"id": "message-dedup", "expected": "same message_id executes once"},
+    {"id": "cursor-restart", "expected": "durable cursor resumes polling"},
+    {"id": "context-token", "expected": "reply echoes latest token"},
+    {"id": "preference-memory", "expected": "explicit preference survives restart"},
+    {"id": "compaction", "expected": "goal, evidence, and tool pairing retained"},
+    {"id": "skill-gate", "expected": "candidate requires Replay and approval"},
+    {"id": "daily-idempotency", "expected": "one digest per owner and day"}
+  ]
+}

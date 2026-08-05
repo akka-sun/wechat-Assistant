@@ -82,6 +82,12 @@ class WeixinStateRepository:
     async def latest_context_token(self, account_id: str) -> str | None:
         return (await self.get_account(account_id)).context_token
 
+    async def save_cursor(self, account_id: str, cursor: str) -> None:
+        row = await self.get_account(account_id)
+        if row.cursor != cursor:
+            row.cursor = cursor
+            await self._session.commit()
+
     async def set_status(self, account_id: str, status: str) -> None:
         row = await self.get_account(account_id)
         row.status = status

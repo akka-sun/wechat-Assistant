@@ -41,12 +41,26 @@ async def test_get_updates_normalizes_text_messages() -> None:
     }
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
     async with httpx.AsyncClient(transport=transport) as http:
-        updates = await WeixinClient(
+        batch = await WeixinClient(
             WeixinCredentials(account_id="bot", token="secret"), http
         ).get_updates("cursor-1", timeout_seconds=1)
 
-    assert updates[0].message.text == "hello"
-    assert updates[0].cursor == "cursor-2"
+    assert batch.updates[0].message.text == "hello"
+    assert batch.cursor == "cursor-2"
+
+
+@pytest.mark.asyncio
+async def test_empty_poll_still_returns_advanced_cursor() -> None:
+    transport = httpx.MockTransport(
+        lambda _: httpx.Response(200, json={"ret": 0, "get_updates_buf": "cursor-2", "msgs": []})
+    )
+    async with httpx.AsyncClient(transport=transport) as http:
+        batch = await WeixinClient(
+            WeixinCredentials(account_id="bot", token="secret"), http
+        ).get_updates("cursor-1", timeout_seconds=1)
+
+    assert batch.cursor == "cursor-2"
+    assert batch.updates == []
 
 
 @pytest.mark.asyncio

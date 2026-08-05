@@ -15,14 +15,6 @@ class WeixinCredentials(BaseModel):
     base_url: AnyHttpUrl = AnyHttpUrl("https://ilinkai.weixin.qq.com")
 
 
-class WeixinChannelSettings(BaseModel):
-    enabled: bool = False
-    base_url: str = "https://ilinkai.weixin.qq.com"
-    timezone: str = "Asia/Shanghai"
-    digest_hour: int = Field(default=9, ge=0, le=23)
-    poll_timeout_seconds: float = Field(default=35.0, gt=0)
-
-
 class WeixinMessage(BaseModel):
     message_id: str = Field(min_length=1, max_length=256)
     peer_id: str = Field(min_length=1, max_length=256)
@@ -40,3 +32,8 @@ class WeixinUpdate(BaseModel):
     cursor: str = Field(min_length=1)
     context_token: str = Field(min_length=1)
     message: WeixinMessage
+
+
+class WeixinUpdateBatch(BaseModel):
+    cursor: str = Field(min_length=1)
+    updates: list[WeixinUpdate] = Field(default_factory=list)

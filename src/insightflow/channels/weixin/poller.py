@@ -15,6 +15,7 @@ class StatePort(Protocol):
     async def get_account(self, account_id: str): ...
     async def accept_update(self, account_id: str, update: WeixinUpdate, trace_id: str) -> bool: ...
     async def set_status(self, account_id: str, status: str) -> None: ...
+    async def save_cursor(self, account_id: str, cursor: str) -> None: ...
 
 
 class PairingPort(Protocol):
@@ -74,11 +75,12 @@ class WeixinPoller:
         while not self._stop.is_set():
             try:
                 account = await self._state.get_account(self._account_id)
-                updates = await self._client.get_updates(
+                batch = await self._client.get_updates(
                     account.cursor, timeout_seconds=self._poll_timeout
                 )
-                for update in updates:
+                for update in batch.updates:
                     await self.process(update)
+                await self._state.save_cursor(self._account_id, batch.cursor)
                 failures = 0
             except SessionExpiredError:
                 self.status = "relogin_required"
