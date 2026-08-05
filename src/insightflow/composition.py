@@ -5,6 +5,7 @@ import httpx
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from insightflow.channels.weixin.conversations import ConversationRepository
 from insightflow.collectors.arxiv import ArxivCollector
 from insightflow.collectors.base import Collector
 from insightflow.collectors.rss import RSSCollector
@@ -17,6 +18,7 @@ from insightflow.memory.repository import MemoryRepository
 from insightflow.observability.postgres_sink import PostgresEventSink
 from insightflow.runtime.context import ContextManager
 from insightflow.runtime.loop import AgentRuntime
+from insightflow.runtime.messages import Role
 from insightflow.runtime.openai_model import OpenAICompatibleModel
 from insightflow.runtime.summary import ModelSummaryAdapter
 from insightflow.runtime.tools import ToolRegistry
@@ -37,6 +39,10 @@ from insightflow.tools.skill_tools import build_skill_tools
 def is_explicit_preference(text: str) -> bool:
     normalized = text.casefold()
     return any(marker in normalized for marker in ("以后", "记住", "我偏好", "i prefer"))
+
+
+def is_new_conversation_command(text: str) -> bool:
+    return text.strip() == "/新对话"
 
 
 def render_agent_result(result: AgentResult) -> str:
@@ -140,6 +146,7 @@ def build_conversation_handler(
     settings: Settings,
     session_factory: async_sessionmaker[AsyncSession],
     http: httpx.AsyncClient,
+    account_id: str,
 ) -> Callable[[str, str, str], Any]:
     if settings.model_api_key is None:
         raise ValueError("MODEL_API_KEY is required when the personal WeChat channel is enabled")
@@ -169,6 +176,15 @@ def build_conversation_handler(
 
     async def handle(user_id: str, text: str, trace_id: str) -> str:
         async with session_factory() as session:
+            conversations = ConversationRepository(session)
+            if is_new_conversation_command(text):
+                await conversations.start_new(account_id, user_id)
+                return "已开启新对话。长期记忆仍然保留。"
+            conversation = await conversations.get_or_create(account_id, user_id)
+            history = await conversations.history(conversation.id)
+            await conversations.append_message(
+                conversation.id, Role.USER, text, trace_id
+            )
             dependencies = ResearchDependencies(
                 session, user_id, trace_id, web_search, github_search
             )
@@ -198,7 +214,13 @@ def build_conversation_handler(
                 max_steps=settings.agent_max_steps,
                 timeout_seconds=settings.model_timeout_seconds,
             )
-            result = await runtime.run(request, context.build(request, memories, skills))
-            return render_agent_result(result)
+            result = await runtime.run(
+                request, context.build(request, memories, skills, history=history)
+            )
+            rendered = render_agent_result(result)
+            await conversations.append_message(
+                conversation.id, Role.ASSISTANT, rendered, trace_id
+            )
+            return rendered
 
     return handle

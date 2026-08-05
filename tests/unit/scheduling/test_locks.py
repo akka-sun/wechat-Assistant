@@ -56,7 +56,9 @@ def test_job_runner_rejects_non_positive_attempt_limit() -> None:
 @pytest.mark.asyncio
 async def test_app_lifespan_starts_registered_collect_and_digest_jobs() -> None:
     app = create_app(Settings(
-        database_url="postgresql+asyncpg://u:p@db/app", redis_url="redis://localhost:56379/0"
+        database_url="postgresql+asyncpg://u:p@db/app",
+        redis_url="redis://localhost:56379/0",
+        weixin_enabled=False,
     ))
 
     assert {job.id for job in app.state.scheduler.get_jobs()} == {

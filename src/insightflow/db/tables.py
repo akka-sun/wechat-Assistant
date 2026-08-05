@@ -232,3 +232,23 @@ class WeixinMessageRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     direction: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(32))
     trace_id: Mapped[str] = mapped_column(String(64), index=True)
+
+
+class WeixinConversationRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "weixin_conversations"
+    account_id: Mapped[str] = mapped_column(String(128), index=True)
+    user_id: Mapped[str] = mapped_column(String(256), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class WeixinConversationMessageRow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "weixin_conversation_messages"
+    conversation_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("weixin_conversations.id", ondelete="CASCADE"),
+        index=True,
+    )
+    role: Mapped[str] = mapped_column(String(16))
+    content: Mapped[str] = mapped_column(Text)
+    trace_id: Mapped[str] = mapped_column(String(64), index=True)

@@ -21,6 +21,24 @@ def test_build_places_memory_and_skill_index_behind_system_boundary() -> None:
     assert messages[1].content == "Research agent memory"
 
 
+def test_build_places_chat_history_before_current_objective() -> None:
+    request = AgentRequest(run_id="run-2", user_id="user-1", objective="compare them")
+    history = [
+        Message(role=Role.USER, content="find two projects"),
+        Message(role=Role.ASSISTANT, content="Project A and Project B"),
+    ]
+
+    messages = ContextManager().build(request, [], [], history=history)
+
+    assert [message.role for message in messages] == [
+        Role.SYSTEM,
+        Role.USER,
+        Role.ASSISTANT,
+        Role.USER,
+    ]
+    assert messages[-1].content == "compare them"
+
+
 def test_legacy_compact_preserves_evidence_and_recent_messages_without_secrets() -> None:
     messages = [
         Message(role=Role.SYSTEM, content="Follow evidence and cite sources."),

@@ -89,7 +89,10 @@ def create_app(
                     weixin_provider_client,
                     state,
                     build_conversation_handler(
-                        settings, app.state.session_factory, weixin_http
+                        settings,
+                        app.state.session_factory,
+                        weixin_http,
+                        weixin_credentials.account_id,
                     ),
                     pairing=RedisPairingStore(redis),
                     poll_timeout_seconds=settings.weixin_poll_timeout_seconds,
