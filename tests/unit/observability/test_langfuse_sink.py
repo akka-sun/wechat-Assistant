@@ -91,6 +91,47 @@ async def test_enabled_sink_exports_redacted_summary_to_one_run_trace() -> None:
 
 
 @pytest.mark.asyncio
+async def test_full_content_sink_exports_payload_and_recursively_redacts_credentials() -> None:
+    client = FakeLangfuseClient()
+    sink = LangfuseEventSink(
+        enabled=True,
+        include_content=True,
+        client_factory=lambda: client,
+    )
+    payload = {
+        "messages": [{"role": "user", "content": "完整问题"}],
+        "memory": {"content": "偏好 Python", "context_token": "wx-token"},
+        "tool_result": {
+            "items": [{"title": "完整结果"}],
+            "authorization": "Bearer secret",
+            "nested": {
+                "cookie": "session=secret",
+                "password": "secret",
+                "apiKey": "secret",
+                "github_token": "secret",
+            },
+        },
+    }
+
+    await sink.emit(
+        RuntimeEvent(trace_id="full-1", event_type="run_started", payload=payload)
+    )
+
+    exported = client.roots[0].attributes["input"]
+    assert exported["payload"]["messages"][0]["content"] == "完整问题"
+    assert exported["payload"]["memory"]["content"] == "偏好 Python"
+    assert exported["payload"]["memory"]["context_token"] == "[REDACTED]"
+    assert exported["payload"]["tool_result"]["items"][0]["title"] == "完整结果"
+    assert exported["payload"]["tool_result"]["authorization"] == "[REDACTED]"
+    assert exported["payload"]["tool_result"]["nested"] == {
+        "cookie": "[REDACTED]",
+        "password": "[REDACTED]",
+        "apiKey": "[REDACTED]",
+        "github_token": "[REDACTED]",
+    }
+
+
+@pytest.mark.asyncio
 async def test_default_client_receives_explicit_production_configuration(monkeypatch) -> None:
     captured = {}
     client = FakeLangfuseClient()

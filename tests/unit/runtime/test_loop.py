@@ -86,6 +86,42 @@ async def test_loop_executes_tool_then_returns_valid_result() -> None:
 
 
 @pytest.mark.asyncio
+async def test_loop_emits_complete_model_and_tool_content_when_opted_in() -> None:
+    model = FakeModel([tool_response(), final_response()])
+    events = InMemoryEventSink()
+    runtime = AgentRuntime(
+        model=model,
+        tools=registry(),
+        event_sink=events,
+        emit_content=True,
+    )
+    seed_messages = [
+        Message(role=Role.SYSTEM, content='Memory: {"content":"偏好 Python"}'),
+        Message(role=Role.USER, content="完整问题"),
+    ]
+
+    await runtime.run(request(), seed_messages)
+
+    first_model_started = next(
+        event for event in events.events if event.event_type == "model_started"
+    )
+    assert first_model_started.payload["messages"] == [
+        {"role": "system", "content": 'Memory: {"content":"偏好 Python"}'},
+        {"role": "user", "content": "完整问题"},
+    ]
+    tool_started = next(event for event in events.events if event.event_type == "tool_started")
+    assert tool_started.payload["arguments"] == {"query": "agent memory"}
+    tool_completed = next(
+        event for event in events.events if event.event_type == "tool_completed"
+    )
+    assert tool_completed.payload["result"]["output"]["items"][0]["evidence_id"] == "ev-1"
+    model_completed = [
+        event for event in events.events if event.event_type == "model_completed"
+    ][-1]
+    assert '"title":"Update"' in model_completed.payload["message"]["content"]
+
+
+@pytest.mark.asyncio
 async def test_loop_stops_after_exactly_six_model_turns() -> None:
     model = FakeModel([tool_response(f"call-{index}") for index in range(6)])
     runtime = AgentRuntime(model=model, tools=registry(), max_steps=6)

@@ -3,15 +3,50 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-
-SENSITIVE_FIELDS = {"authorization", "api_key", "webhook"}
+SENSITIVE_FIELDS = {
+    "access_token",
+    "api_key",
+    "authorization",
+    "client_secret",
+    "context_token",
+    "cookie",
+    "password",
+    "proxy_authorization",
+    "refresh_token",
+    "secret",
+    "set-cookie",
+    "token",
+    "webhook",
+    "webhook_url",
+    "weixin_token",
+    "x-api-key",
+}
+SENSITIVE_FIELD_SUFFIXES = (
+    "apikey",
+    "authorization",
+    "cookie",
+    "password",
+    "privatekey",
+    "publickey",
+    "secret",
+    "secretkey",
+    "token",
+    "webhook",
+    "webhookurl",
+)
 SUMMARY_STRING_LIMIT = 200
+
+
+def is_sensitive_field(key: str) -> bool:
+    lowered = key.casefold()
+    normalized = "".join(character for character in lowered if character.isalnum())
+    return lowered in SENSITIVE_FIELDS or normalized.endswith(SENSITIVE_FIELD_SUFFIXES)
 
 
 def redact_sensitive(value: Any) -> Any:
     if isinstance(value, dict):
         return {
-            key: "[REDACTED]" if key.lower() in SENSITIVE_FIELDS else redact_sensitive(item)
+            key: "[REDACTED]" if is_sensitive_field(str(key)) else redact_sensitive(item)
             for key, item in value.items()
         }
     if isinstance(value, list):

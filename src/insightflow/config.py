@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     wecom_admin_user_ids: list[str] = Field(default_factory=list)
     wecom_callback_secret: SecretStr | None = Field(default=None, min_length=32)
     langfuse_enabled: bool = False
+    langfuse_include_content: bool = False
     langfuse_public_key: SecretStr | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str = "https://cloud.langfuse.com"

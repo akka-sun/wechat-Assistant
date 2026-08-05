@@ -28,6 +28,7 @@ class AgentRuntime:
         max_steps: int = 6,
         timeout_seconds: float = 30.0,
         context_budget: int = 20_000,
+        emit_content: bool = False,
     ) -> None:
         self._model = model
         self._tools = tools
@@ -36,6 +37,7 @@ class AgentRuntime:
         self._max_steps = max_steps
         self._timeout_seconds = timeout_seconds
         self._context_budget = context_budget
+        self._emit_content = emit_content
 
     async def run(
         self,
@@ -104,7 +106,13 @@ class AgentRuntime:
                 )
             if compaction.strategy == "semantic":
                 semantic_compactions += 1
-            await self._emit(request, "model_started", step, {})
+            model_started_payload = {}
+            if self._emit_content:
+                model_started_payload["messages"] = [
+                    message.model_dump(mode="json", exclude_none=True, exclude_defaults=True)
+                    for message in messages
+                ]
+            await self._emit(request, "model_started", step, model_started_payload)
             try:
                 async with asyncio.timeout(self._timeout_seconds):
                     response = await self._model.complete(
@@ -115,24 +123,35 @@ class AgentRuntime:
             except TimeoutError as exc:
                 await self._emit(request, "model_failed", step, {"code": "model_timeout"})
                 raise ModelTimeoutError("Model request timed out") from exc
+            model_completed_payload = {"usage": response.usage.model_dump()}
+            if self._emit_content:
+                model_completed_payload["message"] = response.message.model_dump(
+                    mode="json", exclude_none=True, exclude_defaults=True
+                )
             await self._emit(
                 request,
                 "model_completed",
                 step,
-                {"usage": response.usage.model_dump()},
+                model_completed_payload,
             )
             last_input_tokens = response.usage.input_tokens
             messages.append(response.message)
 
             if response.message.tool_calls:
                 for call in response.message.tool_calls:
-                    await self._emit(request, "tool_started", step, {"tool": call.name})
+                    tool_started_payload = {"tool": call.name}
+                    if self._emit_content:
+                        tool_started_payload["arguments"] = call.arguments
+                    await self._emit(request, "tool_started", step, tool_started_payload)
                     result = await self._tools.execute(call.name, call.arguments)
+                    tool_completed_payload = {"tool": call.name}
+                    if self._emit_content:
+                        tool_completed_payload["result"] = result.model_dump(mode="json")
                     await self._emit(
                         request,
                         "tool_completed" if result.ok else "tool_failed",
                         step,
-                        {"tool": call.name},
+                        tool_completed_payload,
                     )
                     messages.append(self._tool_message(call.id, call.name, result))
                 continue

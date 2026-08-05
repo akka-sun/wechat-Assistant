@@ -19,6 +19,7 @@ def build_observability_sink(
     assert settings.langfuse_secret_key is not None
     remote = LangfuseEventSink(
         enabled=True,
+        include_content=settings.langfuse_include_content,
         client_factory=langfuse_client_factory,
         public_key=settings.langfuse_public_key.get_secret_value(),
         secret_key=settings.langfuse_secret_key.get_secret_value(),

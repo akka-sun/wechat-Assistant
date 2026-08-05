@@ -15,8 +15,8 @@ from insightflow.db.tables import EvidenceRow
 from insightflow.domain.models import AgentRequest, AgentResult
 from insightflow.memory.curator import MemoryCurator
 from insightflow.memory.repository import MemoryRepository
-from insightflow.observability.postgres_sink import PostgresEventSink
 from insightflow.observability.factory import build_observability_sink
+from insightflow.observability.postgres_sink import PostgresEventSink
 from insightflow.runtime.context import ContextManager
 from insightflow.runtime.loop import AgentRuntime
 from insightflow.runtime.messages import Role
@@ -25,14 +25,14 @@ from insightflow.runtime.summary import ModelSummaryAdapter
 from insightflow.runtime.tools import ToolRegistry
 from insightflow.skills.catalog import SkillCatalog
 from insightflow.skills.repository import SkillRepository
-from insightflow.tools.memory_tools import build_memory_tools
 from insightflow.tools.collector_web_search import CollectorWebSearch
+from insightflow.tools.memory_tools import build_memory_tools
 from insightflow.tools.models import EvidenceRecord
-from insightflow.tools.search_items import build_search_items_tool
 from insightflow.tools.search_github_repositories import (
     GitHubRepositorySearch,
     build_search_github_repositories_tool,
 )
+from insightflow.tools.search_items import build_search_items_tool
 from insightflow.tools.search_web import build_search_web_tool
 from insightflow.tools.skill_tools import build_skill_tools
 
@@ -190,7 +190,10 @@ def build_conversation_handler(
                 session, user_id, trace_id, web_search, github_search
             )
             memories = await dependencies.memory.recall_memory(user_id, text, 5)
-            skills = [item.model_dump(mode="json") for item in await dependencies.skills.list_active()]
+            skills = [
+                item.model_dump(mode="json")
+                for item in await dependencies.skills.list_active()
+            ]
             if is_explicit_preference(text):
                 candidate = await dependencies.memory.propose(
                     user_id, text, [trace_id], "explicit_user", conflict_key="chat_preference"
@@ -214,6 +217,7 @@ def build_conversation_handler(
                 context_manager=context,
                 max_steps=settings.agent_max_steps,
                 timeout_seconds=settings.model_timeout_seconds,
+                emit_content=settings.langfuse_include_content,
             )
             result = await runtime.run(
                 request, context.build(request, memories, skills, history=history)

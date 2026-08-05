@@ -1,21 +1,21 @@
-from collections.abc import Callable
 import asyncio
+from collections.abc import Callable
 from importlib import import_module
 from typing import Any
 
-from insightflow.runtime.events import RuntimeEvent
-
+from insightflow.runtime.events import RuntimeEvent, redact_sensitive
 
 TERMINAL_EVENT_TYPES = {"run_completed", "run_failed"}
 
 
 class LangfuseEventSink:
-    """Best-effort Langfuse adapter that exports only redacted event summaries."""
+    """Best-effort Langfuse adapter with opt-in, credential-safe content export."""
 
     def __init__(
         self,
         *,
         enabled: bool = False,
+        include_content: bool = False,
         client_factory: Callable[[], Any] | None = None,
         public_key: str | None = None,
         secret_key: str | None = None,
@@ -23,6 +23,7 @@ class LangfuseEventSink:
         environment: str = "development",
     ) -> None:
         self.enabled = enabled
+        self._include_content = include_content
         self._client_factory = client_factory
         self._public_key = public_key
         self._secret_key = secret_key
@@ -70,8 +71,7 @@ class LangfuseEventSink:
             self._runs.pop(event.trace_id, None)
             await asyncio.to_thread(self._client.flush)
 
-    @staticmethod
-    def _event_input(event: RuntimeEvent) -> dict[str, Any]:
+    def _event_input(self, event: RuntimeEvent) -> dict[str, Any]:
         value = {
             "trace_id": event.trace_id,
             "event_type": event.event_type,
@@ -81,4 +81,7 @@ class LangfuseEventSink:
         }
         if event.run_id:
             value["run_id"] = str(event.run_id)
+        if self._include_content:
+            value.pop("payload_keys")
+            value["payload"] = redact_sensitive(event.payload)
         return value
