@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     wecom_admin_user_ids: list[str] = Field(default_factory=list)
     wecom_callback_secret: SecretStr | None = Field(default=None, min_length=32)
     langfuse_enabled: bool = False
+    weixin_enabled: bool = False
+    weixin_base_url: str = "https://ilinkai.weixin.qq.com"
+    weixin_account_id: str | None = None
+    weixin_token: SecretStr | None = None
+    weixin_owner_id: str | None = None
+    weixin_data_dir: str = "/data/weixin"
+    weixin_digest_hour: int = Field(default=9, ge=0, le=23)
+    weixin_timezone: str = "Asia/Shanghai"
+    weixin_poll_timeout_seconds: float = Field(default=35.0, gt=0)
 
 
 @lru_cache
